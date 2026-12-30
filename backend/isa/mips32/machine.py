@@ -388,8 +388,8 @@ class MipsSimulator(MachineBase):
             delta["timing"] = self.timing.record(record)
             if not self.exec_trace_truncated:
                 if delta["blocks"]:
-                    # Replaying needs no syscall data, and a loop reading a file would fill the memory with it
-                    record = RetireRecord(record.pc, instruction, record.next_pc)
+                    # Keep the result registers for timing replay, but not the bytes read from a file.
+                    record = RetireRecord(record.pc, instruction, record.next_pc, gpr=record.gpr, fpr=record.fpr)
                 self.exec_trace.append(record)
                 if len(self.exec_trace) > MAX_RETAINED_TRACE:
                     self.exec_trace_truncated = True
@@ -817,6 +817,9 @@ class MipsSimulator(MachineBase):
         else:
             self._last_env["in"] = input_data
             self._complete_record(delta["record"], delta)
+            # The waiting instruction was timed before it wrote its result. It is still the last one.
+            self.timing.undo(delta["timing"])
+            delta["timing"] = self.timing.record(delta["record"])
         return taken
 
     def _provide_input(self, input_data):
