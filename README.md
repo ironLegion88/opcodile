@@ -152,7 +152,7 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 
 ```text
 isa/mips32/               instructions.toml, the instruction table; registers.toml; environment.toml, the memory map, exceptions and syscalls; generated table.json and golden.json
-tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; session_script.py prints the answer to every kind of request
+tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; check_pull_request.py points out what a change does beyond its purpose; session_script.py prints the answer to every kind of request
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    base.py, what an instruction set must provide; bit-field helpers
