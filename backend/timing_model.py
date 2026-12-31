@@ -4,11 +4,10 @@ Trace-driven timing model. It knows the instruction set only by its tables (back
 
 The functional simulator executes instructions; after each one it hands this model the
 instruction's RetireRecord (backend/trace.py). The model reads the address, the word, whether
-control was transferred, the data-memory access and the registers written by a system call.
-replay() feeds it a saved trace instead. The word supplies the instruction class, source
-registers and static destinations. The model computes when the instruction occupies each
-stage of a classic 5-stage in-order
-pipeline (IF ID EX MEM WB). It leaves a stage when its work there is done and the stage ahead is free:
+control was transferred, the data-memory access and the registers a syscall wrote; replay() feeds
+it a saved trace instead. From the word it derives the decoded fields, source/destination
+registers and instruction class, and computes when the instruction would occupy each stage of a
+classic 5-stage in-order pipeline (IF ID EX MEM WB). It leaves a stage when its work there is done and the stage ahead is free:
 
 * Latencies: every stage takes one cycle, except where the configuration says that
   - a cache miss keeps the instruction in IF or MEM for miss_penalty more cycles. Writing a block back,
