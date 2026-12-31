@@ -206,7 +206,7 @@ def test_data_read_from_a_file_is_recorded_but_not_retained():
     sim.registers[2], sim.registers[4], sim.registers[5], sim.registers[6] = 14, fd, DATA, 4
     record, = tracer.retire(sim)
     assert effects(record) == {"gpr": ((2, 4),), "env": {"mem": ((DATA, b"abcd"),)}}
-    assert sim.exec_trace == [RetireRecord(T, 0x0000000C, T + 4)]
+    assert sim.exec_trace == [RetireRecord(T, 0x0000000C, T + 4, gpr=((2, 4),))]
 
 
 def test_a_string_read_into_a_bad_buffer():

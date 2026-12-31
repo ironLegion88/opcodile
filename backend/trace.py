@@ -16,6 +16,7 @@ VERSION = 1
 # compact() keeps this many records of a long trace, then one checkpoint for every CHECKPOINT_EVERY
 KEPT_RECORDS = 5000
 CHECKPOINT_EVERY = 1000
+REGISTER_FILES = ("gpr", "fpr", "cp0")  # files recorded as (number, value) pairs
 
 
 class TraceError(ValueError):
@@ -96,7 +97,7 @@ def to_json(record, order, table):
             obj["name"] = name
     if record.taken:
         obj["taken"] = True
-    for key in ("gpr", "fpr", "cp0"):
+    for key in REGISTER_FILES:
         if getattr(record, key):
             obj[key] = _writes(getattr(record, key))
     for key in ("hi", "lo"):
@@ -219,9 +220,9 @@ def _check_header(obj):
     for value in image["text"]:
         _check_hex(value, "header.image.text")
     _check_bytes(image["data"], "header.image.data")
-    _check_keys(reset, "header.reset", ("brk",), ("gpr", "fpr", "cp0"))
+    _check_keys(reset, "header.reset", ("brk",), REGISTER_FILES)
     _check_hex(reset["brk"], "header.reset.brk")
-    for key in ("gpr", "fpr", "cp0"):
+    for key in REGISTER_FILES:
         if key in reset:
             _check_writes(reset[key], f"header.reset.{key}", lowest=1 if key == "gpr" else 0)
     if "input" in obj:
@@ -253,7 +254,7 @@ def _check_record(obj):
         _need(obj["taken"] is True, f"{at}: taken", "expected true, or no key at all")
     if "fcc" in obj:
         _need(isinstance(obj["fcc"], bool), f"{at}: fcc", "expected true or false")
-    for key in ("gpr", "fpr", "cp0"):
+    for key in REGISTER_FILES:
         if key in obj:
             _check_writes(obj[key], f"{at}: {key}", lowest=1 if key == "gpr" else 0)
     if "mem" in obj:
