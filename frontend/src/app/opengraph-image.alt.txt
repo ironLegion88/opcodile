@@ -1,0 +1,1 @@
+Opcodile, a MIPS32 simulator that shows what each instruction does. Beside the name, the datapath of a processor with the wires that a taken branch uses drawn in black.
