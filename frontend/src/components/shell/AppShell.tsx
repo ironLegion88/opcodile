@@ -4,10 +4,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef } from 'react';
 import {
-  BookOpen, ArrowRightLeft, CodeXml, Cpu, Gauge, MemoryStick, Moon, Pause, Play, RotateCcw,
+  BookOpen, ArrowRightLeft, ChevronsRight, CodeXml, Cpu, Gauge, MemoryStick, Moon, Pause, Play, RotateCcw,
   StepBack, StepForward, Sun, X, CircleAlert, Info, FilePlus,
 } from 'lucide-react';
-import { useIsa, useStudio, isLive, lineForAddress } from '@/lib/store';
+import { SPEEDS, useIsa, useStudio, isLive, lineForAddress } from '@/lib/store';
 import { wanted } from '@/lib/format';
 
 const MODES = [
@@ -35,6 +35,7 @@ function useStatus() {
   const engineStatus = useStudio((s) => s.engineStatus);
   const problems = useStudio((s) => s.problems);
   const applying = useStudio((s) => s.applying);
+  const stepping = useStudio((s) => s.stepping);
   return useMemo((): { tone: 'quiet' | 'live' | 'now' | 'error'; text: string; progress?: string } => {
     if (engineStatus.phase === 'offline') return { tone: 'error' as const, text: 'Simulator offline' };
     if (engineStatus.phase === 'failed') return { tone: 'error' as const, text: 'Simulator stopped' };
@@ -50,6 +51,7 @@ function useStatus() {
     const line = lineForAddress(assembled, sim.pc);
     const where = line ? `line ${line}` : `PC ${sim.pc.toString(16)}`;
     const steps = sim.steps !== undefined ? ` · step ${sim.steps}` : '';
+    if (stepping && sim.state !== 'input_wait') return { tone: 'live' as const, text: 'Stepping…', progress: `${where}${steps}` };
     switch (sim.state) {
       case 'loaded': return { tone: 'quiet' as const, text: `Loaded · stopped before ${where}` };
       case 'running': return { tone: 'live' as const, text: 'Running…' };
@@ -59,7 +61,7 @@ function useStatus() {
       case 'error': return { tone: 'error' as const, text: `Stopped with an error at ${where}` };
       default: return { tone: 'quiet' as const, text: sim.state };
     }
-  }, [sim, assembled, loadedFor, source, engineStatus, problems, applying]);
+  }, [sim, assembled, loadedFor, source, engineStatus, problems, applying, stepping]);
 }
 
 /** A button that keeps the keyboard focus while it cannot be used: `disabled` would drop it at each step. */
@@ -70,18 +72,19 @@ function Control({ off, onClick, ...props }: { off: boolean } & React.ComponentP
 function Transport({ compact = false }: { compact?: boolean }) {
   const sim = useStudio((s) => (isLive(s) ? s.sim : null));
   const busy = useStudio((s) => s.busy || s.applying || s.engineStatus.phase === 'failed');
-  const { step, stepBack, run, pause, reset } = useStudio.getState();
-  const running = sim?.state === 'running';
+  const stepping = useStudio((s) => s.stepping), speed = useStudio((s) => s.speed);
+  const { step, stepBack, autoStep, setSpeed, run, pause, reset } = useStudio.getState();
+  const running = stepping || sim?.state === 'running';
   const canBack = (sim?.history_depth ?? (sim && sim.state !== 'loaded' ? 1 : 0)) > 0 && !running;
   const primary = running ? 'Pause' : sim?.state === 'paused' || sim?.state === 'input_wait' ? 'Continue' : sim?.state === 'finished' || sim?.state === 'error' ? 'Run again' : 'Run';
-  const btn = 'h-9 min-w-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-edge bg-sheet text-ink text-[13px] hover:border-ink-3 hover:bg-paper aria-disabled:opacity-40 aria-disabled:hover:border-edge transition-colors';
+  const btn = 'h-9 min-w-9 px-2 sm:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-edge bg-sheet text-ink text-[13px] hover:border-ink-3 hover:bg-paper aria-disabled:opacity-40 aria-disabled:hover:border-edge transition-colors';
   return (
-    <div className="flex items-center gap-1.5" role="toolbar" aria-label="Run controls">
+    <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5" role="toolbar" aria-label="Run controls">
       <Control className={btn} onClick={() => void stepBack()} off={!canBack || busy} title="Step back (Shift+F10)" aria-label="Step back">
         <StepBack size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Back</span>}
       </Control>
       <Control
-        className="h-9 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13.5px] hover:bg-plate-2 aria-disabled:opacity-50 transition-colors"
+        className="h-9 px-2.5 sm:px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13.5px] hover:bg-plate-2 aria-disabled:opacity-50 transition-colors"
         onClick={() => void (running ? pause() : run())}
         off={busy && !running}
         title={`${primary} (F5)`}
@@ -92,6 +95,14 @@ function Transport({ compact = false }: { compact?: boolean }) {
       <Control className={btn} onClick={() => void step()} off={running || busy} title="Step one instruction (F10)" aria-label="Step">
         <StepForward size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Step</span>}
       </Control>
+      <Control className={`${btn} aria-pressed:border-control aria-pressed:bg-control-tint aria-pressed:text-control`} onClick={() => void (stepping ? pause() : autoStep())}
+        off={!stepping && (running || busy)} aria-pressed={stepping} title="Go on stepping at the chosen speed" aria-label="Step automatically">
+        <ChevronsRight size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Auto</span>}
+      </Control>
+      <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Speed of automatic steps" aria-label="Automatic steps per second"
+        className="h-9 w-[58px] sm:w-[68px] pl-1.5 rounded-lg border border-edge bg-sheet text-ink text-[13px] hover:border-ink-3">
+        {SPEEDS.map((s) => <option key={s} value={s}>{s}/s</option>)}
+      </select>
       <Control className={btn} onClick={() => void reset()} off={busy} title="Reset to the start (Shift+F5)" aria-label="Reset">
         <RotateCcw size={16} strokeWidth={1.8} />
       </Control>
@@ -137,7 +148,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return; // the browser's or the system's, as Ctrl+F5 is
       const s = useStudio.getState();
-      if (e.key === 'F5') { e.preventDefault(); if (e.shiftKey) void s.reset(); else void (s.sim?.state === 'running' ? s.pause() : s.run()); }
+      if (e.key === 'F5') { e.preventDefault(); if (e.shiftKey) void s.reset(); else void (s.stepping || s.sim?.state === 'running' ? s.pause() : s.run()); }
       else if (e.key === 'F10') { e.preventDefault(); void (e.shiftKey ? s.stepBack() : s.step()); }
     };
     window.addEventListener('keydown', onKey);
