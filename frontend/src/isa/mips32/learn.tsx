@@ -17,6 +17,7 @@ export const GUIDES: IsaModule['guides'] = [
     id: 'stepping', title: 'Step, run, and step back', body: (
       <>
         <p className="m-0"><strong>Step</strong> (F10) runs one instruction and stops. The editor highlights the next line, the figure redraws the path that instruction will take, and every register or memory word it changed shows its old value struck through beside the new one.</p>
+        <p className="m-0"><strong>Auto</strong>, the double arrow beside Step, goes on stepping at the speed you choose next to it, so you can watch a loop go round. It stops at a breakpoint and at the end; Pause (F5) stops it anywhere.</p>
         <p className="m-0"><strong>Run</strong> (F5) keeps going until the program ends, waits for input, or reaches a breakpoint. Click a line number to set one.</p>
         <p className="m-0"><strong>Step back</strong> (Shift+F10) undoes one instruction exactly, up to a thousand of them. When you are lost, step back until things make sense again, then step forward slowly.</p>
       </>

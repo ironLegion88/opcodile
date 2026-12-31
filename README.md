@@ -34,6 +34,7 @@ It's a web app built for people learning computer architecture on their own. The
 
 - A Monaco editor with MIPS syntax highlighting, hover help for instructions, and breakpoints in the gutter (F9)
 - Run or continue (F5), step (F10) and step back (Shift+F10), with up to 1,000 steps of exact undo
+- Automatic steps at a speed you choose, from one in two seconds to 20 a second, to watch a program go by
 - The instruction at the PC, spelled out in register-transfer form: `$t0 ← ($a0 < 2) ? 1 : 0`
 - Inspector tabs for registers (hex, signed, unsigned), the stack, data memory, the console, the FPU and CP0
 - A console for program output and input (integers, floats, doubles, strings and characters)

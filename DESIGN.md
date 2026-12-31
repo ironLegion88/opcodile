@@ -332,7 +332,7 @@ Corners are small and consistent. Controls, inputs, the console and cards are ge
 Quiet, squared, and bordered like a key on a calculator; only the primary action is filled.
 - **Shape:** gently rounded (8px), 36px tall in the top bar, 32px for secondary actions, 40px in the console and Learn.
 - **Primary:** plate blue fill, plate ink text, 600 weight, 16px side padding, with a leading icon (Play/Pause at 16px, stroke 2.2). One in the transport: Run, Continue, Run again or Pause. Besides it only the console's Send, which works while the program waits for input, and Learn's Open in Code, one per example.
-- **Transport and secondary:** sheet fill, 1px control-edge border, ink text, 17px icons at stroke 1.8. Hover strengthens the border to ink-3 and drops the fill to paper. Disabled at 40% opacity.
+- **Transport and secondary:** sheet fill, 1px control-edge border, ink text, 17px icons at stroke 1.8. Hover strengthens the border to ink-3 and drops the fill to paper. Disabled at 40% opacity. While the program steps by itself, the Auto toggle has a control-blue border and icon on the control tint; the select beside it sets the speed.
 - **Ghost icon buttons:** no border, ink-2 icon; hover fills with figure grey.
 - **Focus:** a 2px control-blue outline at 2px offset, everywhere but on plate blue, where it is plate ink.
 
