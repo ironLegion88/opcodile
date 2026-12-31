@@ -8,7 +8,7 @@ again:  addi $t0, $t0, 1
 test('the program steps by itself at the chosen speed until it is paused', async ({ page }) => {
   await draft(page, LOOP);
   await open(page, '/');
-  const status = page.locator('header [role=status]'), auto = page.getByRole('button', { name: 'Step automatically' });
+  const status = page.locator('header [role=status]'), auto = page.getByRole('button', { name: 'Auto step' });
   const speed = page.getByRole('combobox', { name: 'Automatic steps per second' });
   await expect(speed).toHaveValue('1');
   await speed.selectOption('20');
@@ -28,10 +28,10 @@ test('the program steps by itself at the chosen speed until it is paused', async
   await expect(speed).toHaveValue('20');
 });
 
-test('it goes on along the pages, waits for input, and stops at the end', async ({ page }) => {
-  await open(page, '/datapath?example=factorial-loop');
+test('it goes on along the pages, waits for input, stops at a breakpoint and at the end', async ({ page }) => {
+  await open(page, '/datapath?example=factorial-loop'); // with a breakpoint in its loop
   await page.getByRole('combobox', { name: 'Automatic steps per second' }).selectOption('20');
-  await page.getByRole('button', { name: 'Step automatically' }).click();
+  await page.getByRole('button', { name: 'Auto step' }).click();
   const status = page.locator('header [role=status]');
   await page.getByRole('link', { name: 'Code' }).first().click();
   const input = page.getByRole('textbox', { name: /^The program is waiting for/ });
@@ -39,8 +39,14 @@ test('it goes on along the pages, waits for input, and stops at the end', async 
   await expect(status).toHaveText('Waiting for an integer in the console');
   await input.fill('3');
   await input.press('Enter');
-  await expect(status).toHaveText(/^Finished/, { timeout: 15_000 });
-  await expect(page.getByRole('button', { name: 'Step automatically' })).toHaveAttribute('aria-pressed', 'false');
+  const auto = page.getByRole('button', { name: 'Auto step' });
+  for (let factor = 3; factor > 0; factor--) {
+    await expect(status).toHaveText(/^Paused at line 15 · step \d+$/);
+    await expect(auto).toHaveAttribute('aria-pressed', 'false');
+    await auto.click();
+  }
+  await expect(status).toHaveText(/^Finished/);
+  await expect(auto).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('the run controls stay in one row on a phone', async ({ page }) => {

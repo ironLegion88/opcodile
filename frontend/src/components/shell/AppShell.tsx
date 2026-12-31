@@ -96,7 +96,7 @@ function Transport({ compact = false }: { compact?: boolean }) {
         <StepForward size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Step</span>}
       </Control>
       <Control className={`${btn} aria-pressed:border-control aria-pressed:bg-control-tint aria-pressed:text-control`} onClick={() => void (stepping ? pause() : autoStep())}
-        off={!stepping && (running || busy)} aria-pressed={stepping} title="Go on stepping at the chosen speed" aria-label="Step automatically">
+        off={!stepping && (running || busy)} aria-pressed={stepping} title="Auto step: go on stepping at the chosen speed" aria-label="Auto step">
         <ChevronsRight size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Auto</span>}
       </Control>
       <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Speed of automatic steps" aria-label="Automatic steps per second"
