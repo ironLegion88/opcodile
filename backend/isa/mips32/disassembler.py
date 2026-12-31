@@ -40,8 +40,8 @@ class MipsDisassembler:
         spec = OPERAND_TYPES[type_name]
         if spec["kind"] == "pcrel":         # PC + 4 + offset * 4
             return (pc + 4 + codec.sign_extend(value, spec["bits"]) * spec["scale"]) & 0xFFFFFFFF
-        if spec["kind"] == "pseudodirect":  # the target's low bits, with the top bits of the PC
-            top = pc & ~((1 << (spec["bits"] + 2)) - 1) & 0xFFFFFFFF
+        if spec["kind"] == "pseudodirect":  # the target's low bits, with the top bits of PC + 4
+            top = (pc + 4) & ~((1 << (spec["bits"] + 2)) - 1) & 0xFFFFFFFF
             return (value * spec["scale"]) | top
         return None
 

@@ -366,12 +366,12 @@ def bgezal(sim, d):
 
 
 def j(sim, d):
-    return (d['addr'] << 2) | (sim.pc & 0xF0000000)
+    return (d['addr'] << 2) | ((sim.pc + 4) & 0xF0000000)
 
 
 def jal(sim, d):
     sim._set_register(31, _link(sim))
-    return (d['addr'] << 2) | (sim.pc & 0xF0000000)
+    return (d['addr'] << 2) | ((sim.pc + 4) & 0xF0000000)
 
 
 # A jump to a misaligned address completes, link included; the fetch from it then fails

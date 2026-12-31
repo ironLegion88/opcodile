@@ -2,6 +2,8 @@
 import pytest
 # Import relative to the project root, assuming pytest runs from there
 from backend.isa.mips32.assembler import MipsAssembler
+from backend.isa.mips32.disassembler import MipsDisassembler
+from backend.isa.mips32.machine import MipsSimulator
 
 @pytest.fixture
 def assembler():
@@ -1282,13 +1284,99 @@ def test_branch_target_must_be_a_label(assembler):
 
 @pytest.mark.parametrize("source, word", [
     ("j 0x00400010", "0x08100004"),
-    ("j -4", "0x0bffffff"),            # the low 28 bits of the address, as for any target
-    ("jal 0x10010000", "0x0c004000"),
+    ("jal 0x00400010", "0x0c100004"),
 ])
 def test_jump_to_an_address(assembler, source, word):
     result = assembler.assemble(source)
     assert not result["errors"], result["errors"]
     assert result["machine_code"][0]["hex"] == word
+
+
+@pytest.mark.parametrize("instr", ["j", "jal"])
+@pytest.mark.parametrize("operand, target", [
+    ("0x90000000", "0x90000000"),
+    ("0x10010000", "0x10010000"),
+    ("-4", "0xfffffffc"),
+])
+def test_jump_rejects_targets_outside_its_region(assembler, instr, operand, target):
+    source = f"{instr} {operand}"
+    result = assembler.assemble("nop\n" + source)
+    assert result["errors"] == [{
+        "line": 2,
+        "message": f"Jump target address {target} is outside the 256MB region of PC+4 (0x00400008).",
+        "text": source,
+    }]
+    assert [word["hex"] for word in result["machine_code"]] == ["0x00000000"]
+
+
+@pytest.mark.parametrize("instr", ["j", "jal"])
+def test_jump_rejects_out_of_region_label_in_named_file(assembler, instr):
+    source = f"{instr} far"
+    result = assembler.assemble([
+        {"filename": "data.asm", "content": ".data\nfar: .word 0"},
+        {"filename": "jump.asm", "content": "nop\n" + source},
+    ])
+    assert result["errors"] == [{
+        "file": "jump.asm",
+        "line": 2,
+        "message": "Jump target address 0x10010000 is outside the 256MB region of PC+4 (0x00400008).",
+        "text": source,
+    }]
+    assert [word["hex"] for word in result["machine_code"]] == ["0x00000000"]
+
+
+@pytest.mark.parametrize("instr", ["j", "jal"])
+@pytest.mark.parametrize("operand", ["0x100000000", "-2147483652"])
+def test_jump_rejects_addresses_that_do_not_fit_in_32_bits(assembler, instr, operand):
+    source = f"{instr} {operand}"
+    result = assembler.assemble(source)
+    assert result["errors"] == [{
+        "line": 1,
+        "message": f"Jump target address '{operand}' does not fit in 32 bits.",
+        "text": source,
+    }]
+    assert not result["machine_code"]
+
+
+@pytest.mark.parametrize("instr", ["j", "jal"])
+@pytest.mark.parametrize("pc, target, pc_plus_4", [
+    (0x0FFFFFFC, 0x0FFFFFF8, 0x10000000),
+    (0xFFFFFFFC, 0xFFFFFFFC, 0x00000000),
+])
+def test_jump_rejects_old_region_at_its_last_word(assembler, instr, pc, target, pc_plus_4):
+    assembler.base_text_address = pc
+    source = f"{instr} 0x{target:08x}"
+    result = assembler.assemble(source)
+    assert result["errors"] == [{
+        "line": 1,
+        "message": f"Jump target address 0x{target:08x} is outside the 256MB region of PC+4 (0x{pc_plus_4:08x}).",
+        "text": source,
+    }]
+    assert not result["machine_code"]
+
+
+@pytest.mark.parametrize("instr, opcode", [("j", 0x08000000), ("jal", 0x0C000000)])
+@pytest.mark.parametrize("pc, operand, target, field", [
+    (0x00400000, "0x00400010", 0x00400010, 0x00100004),
+    (0x0FFFFFFC, "0x10000000", 0x10000000, 0x00000000),
+    (0x0FFFFFFC, "next\nnext: nop", 0x10000000, 0x00000000),
+    (0xFFFFFFFC, "0x00000004", 0x00000004, 0x00000001),
+    (0xF0000000, "-4", 0xFFFFFFFC, 0x03FFFFFF),
+])
+def test_jump_uses_the_next_pc_region_throughout_the_backend(assembler, instr, opcode, pc, operand, target, field):
+    assembler.base_text_address = pc
+    result = assembler.assemble(f"{instr} {operand}")
+    assert not result["errors"]
+    word = opcode | field
+    assert result["machine_code"][0]["hex"] == f"0x{word:08x}"
+    assert MipsDisassembler().disassemble_instruction(word, pc) == f"{instr} 0x{target:08x}"
+
+    sim = MipsSimulator()
+    sim.load_program([entry["hex"] for entry in result["machine_code"]], "", base_text=pc)
+    sim.registers[31] = 0x12345678
+    sim.step()
+    assert sim.pc == target
+    assert sim.registers[31] == ((pc + 4) & 0xFFFFFFFF if instr == "jal" else 0x12345678)
 
 
 def test_bad_jump_targets(assembler):
