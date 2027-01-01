@@ -5,13 +5,17 @@ export { expect };
 /** The routes, with what each is called. */
 export const PAGES = { '/': 'Code', '/datapath': 'Datapath', '/memory': 'Memory', '/profile': 'Profile', '/convert': 'Convert', '/learn': 'Learn' } as const;
 
+/** `agent` is what the browser says it is, where that must be something else than it would say. */
+export interface Options { agent: string | undefined }
+
 /**
  * Pages of one browser context per worker, so that only the first one downloads the simulator. A page starts without a
  * draft or settings, and an error in its console fails the test.
  */
-export const test = base.extend<{ page: Page }, { warm: BrowserContext }>({
-  warm: [async ({ browser }, run) => {
-    const context = await browser.newContext();
+export const test = base.extend<{ page: Page }, { warm: BrowserContext } & Options>({
+  agent: [undefined, { scope: 'worker', option: true }],
+  warm: [async ({ browser, agent }, run) => {
+    const context = await browser.newContext({ userAgent: agent });
     await run(context);
     await context.close();
   }, { scope: 'worker' }],

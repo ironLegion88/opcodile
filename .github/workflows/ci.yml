@@ -110,13 +110,20 @@ jobs:
         run: node --no-warnings scripts/check-site.mjs
 
   pages:
-    name: Page tests (${{ matrix.part }} of 3)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        include:
+          - { name: Page tests (1 of 3), browser: chrome, shard: 1/3, id: 1 }
+          - { name: Page tests (2 of 3), browser: chrome, shard: 2/3, id: 2 }
+          - { name: Page tests (3 of 3), browser: chrome, shard: 3/3, id: 3 }
+          - { name: Page tests in Firefox (1 of 2), browser: firefox, shard: 1/2, id: firefox-1 }
+          - { name: Page tests in Firefox (2 of 2), browser: firefox, shard: 2/2, id: firefox-2 }
+          - { name: Page tests in WebKit (1 of 2), browser: webkit, shard: 1/2, id: webkit-1 }
+          - { name: Page tests in WebKit (2 of 2), browser: webkit, shard: 2/2, id: webkit-2 }
     defaults:
       run:
         working-directory: frontend
@@ -137,27 +144,32 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Test the pages in Chrome
+      # The runner has Chrome already
+      - name: Install the browser
+        if: matrix.browser != 'chrome'
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Test the pages
         id: pages
-        run: npm run test:pages -- --shard=${{ matrix.part }}/3
+        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}
 
       # What a failed test saw, and the difference from a reference picture; the next step empties the folder
       - uses: actions/upload-artifact@v7
         if: failure() && steps.pages.outcome == 'failure'
         with:
-          name: page-test-results-${{ matrix.part }}
+          name: page-test-results-${{ matrix.id }}
           path: frontend/test-results
           if-no-files-found: ignore
 
       # To accept a change of appearance, download these into frontend/tests/pages/reference and commit them.
       # Every part that fails takes all of them, so any one has the whole set
       - name: Take new reference pictures
-        if: failure() && steps.pages.outcome == 'failure'
-        run: npx playwright test look --update-snapshots=changed
+        if: failure() && steps.pages.outcome == 'failure' && matrix.browser == 'chrome'
+        run: npm run test:pages -- look --update-snapshots=changed
 
       - uses: actions/upload-artifact@v7
-        if: failure() && steps.pages.outcome == 'failure'
+        if: failure() && steps.pages.outcome == 'failure' && matrix.browser == 'chrome'
         with:
-          name: page-pictures-${{ matrix.part }}
+          name: page-pictures-${{ matrix.id }}
           path: frontend/tests/pages/reference
           if-no-files-found: ignore
