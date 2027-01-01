@@ -21,6 +21,9 @@ export function difference(before: string, after: string): { from: number; to: n
 
 export type ProgramModel = ReturnType<typeof programModel>;
 
+/** In ms. Changes from elsewhere that come closer together than this are one step for Undo, as a run of typing is. */
+const RUN_OF_UPDATES = 2000;
+
 /** Makes the model of a program from its text. `onEdit` hears of what the learner changes, Undo included, but not of `update`. */
 export function programModel(
   monaco: Pick<Monaco, 'editor'>, language: string, source: string, breakpoints: number[], onEdit: (text: string, breakpoints: number[]) => void,
@@ -28,6 +31,7 @@ export function programModel(
   const model = monaco.editor.createModel(withLf(source), language);
   model.setEOL(monaco.editor.EndOfLineSequence.LF); // on Windows a text of one line would get \r\n
   let marks: string[] = [], view: editor.ICodeEditorViewState | null = null, updating = false;
+  let updated = -Infinity; // when `update` last changed the text, if nothing has been changed here since
 
   const markedLines = () => marks.flatMap((id) => model.getDecorationRange(id)?.startLineNumber ?? []);
   /** Without an owner, so that every editor of this model shows them. They move with their lines. */
@@ -39,14 +43,18 @@ export function programModel(
     })));
   };
   mark(inOrder(breakpoints));
-  model.onDidChangeContent(() => { if (!updating) onEdit(model.getValue(), inOrder(markedLines())); });
+  model.onDidChangeContent(() => {
+    if (updating) return;
+    updated = -Infinity;
+    onEdit(model.getValue(), inOrder(markedLines()));
+  });
 
   return {
     model,
 
     /**
-     * Takes over a text that was not typed here, as one step that Undo can take back. Only what differs is replaced:
-     * otherwise every mark and the cursor would end up in the last line.
+     * Takes over a text that was not typed here, as one step that Undo can take back, with the ones just before it: another
+     * browser tab sends its text at every key. Only what differs is replaced: otherwise every mark and the cursor would end up in the last line.
      */
     update(text: string, lines: number[]) {
       const before = model.getValue(), after = withLf(text);
@@ -55,9 +63,11 @@ export function programModel(
         const range: IRange = { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column };
         updating = true;
         try {
-          model.pushStackElement();
+          if (Date.now() - updated < RUN_OF_UPDATES) model.popStackElement(); // opens the last step again
+          else model.pushStackElement();
           model.pushEditOperations([], [{ range, text: put }], () => null);
           model.pushStackElement();
+          updated = Date.now();
         } finally { updating = false; }
       }
       mark(inOrder(lines));

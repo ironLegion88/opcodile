@@ -321,3 +321,27 @@ test('a link that was left does not come back with the Back button', async ({ pa
   await page.reload();
   await expect(chosen).toHaveText('mine.s');
 });
+
+test('two browser tabs show the same text of one program, and Undo takes back what came from the other', async ({ page }) => {
+  await open(page, '/');
+  await write(page, 'mine.s', MINE);
+  await open(page, '/');
+  const other = await page.context().newPage();
+  try {
+    await open(other, page.url());
+    const text = page.locator('.monaco-editor .view-lines'), theirs = other.locator('.monaco-editor .view-lines');
+    await expect(programs(other).locator('option:checked')).toHaveText('mine.s');
+    await expect(theirs).toContainText('42');
+    await theirs.click();
+    await other.keyboard.press('Control+End');
+    await other.keyboard.type('# from the other');
+    await expect(text).toContainText('# from the other');
+    await page.locator('.monaco-editor textarea').first().focus();
+    await page.keyboard.press('Control+z');
+    for (const shown of [text, theirs]) await expect(shown).not.toContainText('#'); // all of it, in one step
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('# from here');
+    await expect(theirs).toContainText('# from here');
+    for (const p of [page, other]) await expect(programs(p).getByText('mine-2.s')).toHaveCount(0);
+  } finally { await other.close(); }
+});

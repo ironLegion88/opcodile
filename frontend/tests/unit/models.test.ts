@@ -84,6 +84,29 @@ describe('the model of a program', () => {
     expect(model.getValue()).toBe(FIVE);
   });
 
+  it('makes one step of a run of changes from elsewhere, which ends at a pause and at a change made here', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { model, type, undo, update } = open('a');
+      const runOf = (text: string) => { for (const c of text) { update(model.getValue() + c, []); vi.advanceTimersByTime(300); } };
+      const taken = () => { undo(); return model.getValue(); };
+      runOf(' one');
+      vi.advanceTimersByTime(5000);
+      runOf(' two');
+      type(1, 'mine ');
+      runOf(' three');
+      expect(model.getValue()).toBe('mine a one two three');
+      expect([taken(), taken(), taken(), taken()]).toEqual(['mine a one two', 'a one two', 'a one', 'a']);
+      runOf('!?');
+      expect(taken()).toBe('a');
+      type(1, 'mine ');
+      runOf('!');
+      undo(); undo();
+      runOf('?'); // just after an Undo: the step that is now the last one stays as it is
+      expect(taken()).toBe('a');
+    } finally { vi.useRealTimers(); }
+  });
+
   it('leaves the breakpoints where they are when a text changes after them, and after Undo too', () => {
     const { undo, onEdit, marks, update } = open(FIVE, [2, 4]);
     update(`${FIVE} changed`, [2, 4]);

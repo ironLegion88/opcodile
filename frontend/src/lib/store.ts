@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { openDocuments, visible, type Doc, type DocId, type Documents, type Kept, type Removed } from './documents';
+import { isProgramKey, openDocuments, visible, type Doc, type DocId, type Documents, type Kept, type Removed } from './documents';
 import { createEngine, EngineError, type EngineStatus } from './engine';
 import { isaOf } from '@/isa';
 import type { AsmProblem, AssembleResult, ConfigPatch, SimState } from './types';
@@ -363,6 +363,25 @@ export const useStudio = create<Store>((set, get) => {
     }
   };
 
+  /** Has the program in the editor assembled, once there is a pause in the changes. The run of its earlier text ends. */
+  const assembleSoon = () => {
+    if (assembleTimer) clearTimeout(assembleTimer);
+    assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
+    endOldRun();
+  };
+
+  /** Shows what other browser tabs have made of the programs. One that nobody sees does so when it is looked at again. */
+  const catchUp = () => {
+    if (document.visibilityState === 'hidden') return;
+    const { doc, source: before, loaded } = get(), taken = docs.catchUp().includes(doc);
+    set(lists());
+    if (!taken) return;
+    const { name, source, breakpoints } = newest();
+    set({ fileName: name, source, breakpoints, loaded: loaded?.doc === doc ? { ...loaded, name } : loaded });
+    if (source !== before) { leaveLink(); assembleSoon(); }
+    if (isLive(get())) void syncBreakpoints();
+  };
+
   /** The address of a link stands for its example only until the learner goes on to something else: opened again, it would hide that. */
   const leaveLink = () => {
     linkLeft = true;
@@ -406,7 +425,7 @@ export const useStudio = create<Store>((set, get) => {
     if (given) set({ notice: { kind: 'info', text: `The machine now holds ${name}. ${before.loaded!.name} was ${whereabouts(old)}.` } });
     else if (doc === get().doc) set({ notice: null });
     await syncBreakpoints();
-    return get().loaded === loaded && isLive(get());
+    return get().loaded?.result === r && isLive(get()); // not the object: another browser tab may have changed its name
   };
 
   return {
@@ -437,6 +456,8 @@ export const useStudio = create<Store>((set, get) => {
         },
       });
       const link = new URLSearchParams(window.location.search);
+      window.addEventListener('storage', (e) => { if (isProgramKey(e.key)) catchUp(); });
+      document.addEventListener('visibilitychange', catchUp); // a tab that sleeps can miss the others
       // Back leads to addresses from before that; once the router has read this one
       window.addEventListener('popstate', () => { setTimeout(() => { if (linkLeft) leaveLink(); }); });
       if (link.get('example')) void get().openLink(link);
@@ -450,9 +471,7 @@ export const useStudio = create<Store>((set, get) => {
       changed(doc, kept);
       leaveLink();
       if (!live && isLive(get())) void syncBreakpoints(); // undone: those set meanwhile were for other lines
-      if (assembleTimer) clearTimeout(assembleTimer);
-      assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
-      endOldRun();
+      assembleSoon();
     },
 
     show: (id) => {

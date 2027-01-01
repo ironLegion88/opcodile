@@ -505,7 +505,7 @@ describe('whatever happens in two browser tabs', () => {
       let typed = 0;
       for (let n = 0; n < 60; n++) {
         const t = pick(both), { docs } = t, open = docs.layout.left.tabs, id = pick(open), { source, name } = docs.get(id)!;
-        const what = pick(['edit', 'edit', 'edit', 'edit', 'example', 'new', 'close', 'open', 'rename', 'breakpoint', 'remove', 'restore', 'reload', 'version', 'room', 'again']);
+        const what = pick(['edit', 'edit', 'edit', 'edit', 'example', 'new', 'close', 'open', 'rename', 'breakpoint', 'remove', 'restore', 'reload', 'version', 'room', 'again', 'look', 'look']);
         log.push(`${both.indexOf(t)} ${what} ${name}`);
         switch (what) {
           case 'edit': {
@@ -516,6 +516,7 @@ describe('whatever happens in two browser tabs', () => {
             break;
           }
           case 'example': docs.openExample(pick(EXAMPLES).id); break;
+          case 'look': docs.catchUp(); break;
           case 'new': docs.openNew(); break;
           case 'close': docs.close(id); break;
           case 'open': { const d = pick(docs.list()); if (d) docs.show(d.id); break; }
@@ -565,6 +566,26 @@ describe('what the page shows', () => {
       expect(t.reload().layout).toMatchObject({ left: { tabs: [right], front: right }, right: { tabs: [], front: null }, active: 'left' });
     }
     expect(docs.get(left)?.source).toBe('left');
+  });
+
+  it('follows another browser tab, but not over a text that waits for room', () => {
+    const one = tab(), { id } = one.docs.add(mine()), two = tab();
+    two.docs.get(id);
+    expect(two.docs.catchUp()).toEqual([]);
+    one.docs.edit(id, 'newer', [3]);
+    const before = local.getItem(DOC + id);
+    expect(two.docs.catchUp()).toEqual([id]);
+    expect(two.docs.get(id)).toMatchObject({ source: 'newer', breakpoints: [3] });
+    expect(two.docs.catchUp()).toEqual([]);
+    expect(local.getItem(DOC + id)).toBe(before);
+    expect(two.docs.edit(id, 'newest')).toEqual({ id, saved: 'saved' });
+
+    local.room = local.used;
+    expect(one.docs.catchUp()).toEqual([id]);
+    expect(one.docs.edit(id, 'x'.repeat(300))?.saved).toBe('full');
+    two.docs.edit(id, 'short');
+    expect(one.docs.catchUp()).toEqual([]);
+    expect(one.docs.get(id)?.source).toHaveLength(300);
   });
 
   it('does not hold on to a program that is only listed', () => {

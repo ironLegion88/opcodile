@@ -81,6 +81,9 @@ const LAYOUT = 'opcodile.layout.v1';
 /** Where earlier releases kept the replaced program and the one in the editor. The last one is opened last, and so is in front. */
 const BEFORE = ['mips-studio.replaced.v1', 'mips-studio.source.v1'];
 
+/** Whether an entry of the storage is a program; null stands for all entries, when they are deleted together. */
+export const isProgramKey = (key: string | null) => key === null || key.startsWith(DOC);
+
 /** How many versions a document has at most, and how many of the newest are never left out. */
 const MOST = 20, NEWEST = 5;
 /** How many characters the versions of all documents have at most. Those of one document have half of it at most. */
@@ -472,6 +475,19 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     /** The documents whose last change is only in memory: the page must not close without a question. */
     unsaved: () => unsaved().map(({ doc, unsaved: why }) => ({ id: doc.id, name: doc.name, why: why! })),
     saveUnsaved,
+
+    /**
+     * Takes over what other browser tabs have made of the programs that were shown here, and says of which. Nothing is
+     * stored: the other tab would take that for a change of its own text. A text that waits for room is not given up, and
+     * one that was deleted stays until its tab is closed.
+     */
+    catchUp: (): DocId[] => [...held.values()].flatMap((h) => {
+      const there = h.unsaved ? null : readable(h.doc.id);
+      if (!there || there.rev === h.base) return [];
+      h.doc = there;
+      h.base = there.rev;
+      return [there.id];
+    }),
 
     /** Brings a program to the front, in a new tab if it has none. False if there is no such program. */
     show,
