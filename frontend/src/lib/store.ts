@@ -72,7 +72,7 @@ interface Store {
   undoReplace: () => void;
   forgetReplaced: () => void;
   assemble: () => Promise<AssembleResult | null>;
-  /** Has the program of the editor in the machine. False if it has errors or could not be loaded. */
+  /** Has the program of the editor in the machine. False if it has errors, could not be loaded, or was changed meanwhile. */
   ensureLoaded: () => Promise<boolean>;
   step: () => Promise<void>;
   stepBack: () => Promise<void>;
@@ -240,26 +240,25 @@ export const useStudio = create<Store>((set, get) => {
     return sim?.state === 'finished' || sim?.state === 'error' || (sim?.state === 'paused' && breakpointAddresses().includes(sim.pc));
   };
 
-  /** Puts the program at its start, or the machine if the program has errors. */
-  const startOver = async () => {
+  /** Puts the program at its start, or the machine if the program has errors. True if the program is there and still the one to run. */
+  const startOver = async (): Promise<boolean> => {
+    const { opened } = get();
     try {
       const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
-      if (r) {
-        await loadProgram(r, get().source);
-      } else {
-        accept(await engine.reset());
-        set({ loaded: null });
-      }
+      if (get().opened !== opened) return false;
+      if (r) return await loadProgram(r, get().source);
+      accept(await engine.reset());
+      set({ loaded: null });
     } catch (e) { fail(e); }
+    return false;
   };
 
-  /** Has the program in the machine, from its start if it had ended. */
+  /** Has the program in the machine, from its start if it had ended. False if it cannot, or if the program was changed meanwhile. */
   const readyToGoOn = async (): Promise<boolean> => {
     if (!(await get().ensureLoaded())) return false;
     const st = get().sim?.state;
     if (st !== 'finished' && st !== 'error') return true;
-    await startOver();
-    return get().ensureLoaded();
+    return startOver();
   };
 
   /** After a change of the program: a run of the old one has nothing left to show. */
@@ -287,13 +286,18 @@ export const useStudio = create<Store>((set, get) => {
     set({ ...programOf(next), seed: null, opened: get().opened + 1 });
   };
 
-  /** Loads an assembled program, or throws and leaves the machine as it was. */
-  const loadProgram = async (r: AssembleResult, source: string): Promise<void> => {
+  /**
+   * Loads an assembled program, or throws and leaves the machine as it was. False if the program was edited, or another one
+   * opened or loaded, before this was done: what was to follow must not happen to a program that nobody sees.
+   */
+  const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
     lostLink = null;
     const { seed, opened } = get();
     const s = await engine.load(r, seed);
-    set({ loaded: { source, result: r, seed, opened }, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
+    const loaded: Loaded = { source, result: r, seed, opened };
+    set({ loaded, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
     await syncBreakpoints();
+    return get().loaded === loaded && isLive(get());
   };
 
   return {
@@ -390,17 +394,18 @@ export const useStudio = create<Store>((set, get) => {
     })(),
 
     ensureLoaded: async () => {
-      const { loaded, seed, sim } = get();
+      const { loaded, seed, sim, opened } = get();
       const outdated = sim?.state === 'loaded' && loaded?.seed !== seed; // a program that has begun keeps its seed to the end
       if (isLive(get()) && !outdated) return true;
       const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
+      if (get().opened !== opened) return false;
       if (!r) {
         // Without problems to point at, assemble() has already said what went wrong
         const n = get().problems.length;
         if (n && !get().notice?.offline) set({ notice: { kind: 'error', text: `Fix ${n === 1 ? 'the error' : `the ${n} errors`} in the editor before running.` } });
         return false;
       }
-      try { await loadProgram(r, get().source); return true; } catch (e) { fail(e); return false; }
+      try { return await loadProgram(r, get().source); } catch (e) { fail(e); return false; }
     },
 
     // The shortcuts come here too, when the buttons are disabled

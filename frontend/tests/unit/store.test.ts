@@ -633,6 +633,58 @@ describe('changing the program during a run', () => {
     expect(isLive(app())).toBe(false);
   });
 
+  it('runs and steps nothing if it happens while the program is loaded', async () => {
+    const changes = [
+      (app: () => { setSource: (text: string) => void }) => app().setSource('other'),
+      (app: () => { newFile: () => void }) => app().newFile(),
+      (app: () => { openExample: (id: string) => void }) => app().openExample(EXAMPLES[1].id),
+    ];
+    for (const command of ['run', 'step'] as const) for (const ended of [false, true]) for (const change of changes) {
+      if (command === 'step' && ended) continue; // it only says that the program has ended
+      const { app, engine } = await openWith('only');
+      if (ended) await app().step();
+      engine.step.mockClear();
+      const answer = later<ReturnType<typeof machine>>();
+      engine.load.mockReturnValueOnce(answer.promise);
+      const start = app()[command]();
+      await settled();
+      change(app);
+      answer.resolve(machine({ state: 'loaded' }));
+      await start;
+      await settled();
+      const which = `${command}, ${ended ? 'ended' : 'new'}, ${change}`;
+      expect(engine.run, which).not.toHaveBeenCalled();
+      expect(engine.step, which).not.toHaveBeenCalled();
+      expect(app(), which).toMatchObject({ busy: false });
+      expect(app().sim?.state, which).not.toBe('running');
+      storage.clear();
+    }
+  });
+
+  it('runs nothing if another program is opened while this one is assembled', async () => {
+    for (const ended of [false, true]) {
+      const { app, engine } = await openWith('only');
+      if (ended) await app().step();
+      app().setSource(THREE);
+      if (ended) {
+        await app().assemble();
+        app().setSource('only'); // undone: it is the program that ended, and has to be assembled again
+      }
+      engine.load.mockClear();
+      const slow = later<AssembleResult>();
+      engine.assemble.mockReturnValueOnce(slow.promise);
+      const start = app().run();
+      await settled();
+      app().newFile();
+      slow.resolve({ machine_code: [], errors: [], data_segment: '', address_map: {} });
+      await start;
+      expect(engine.load, `ended: ${ended}`).not.toHaveBeenCalled();
+      expect(engine.run, `ended: ${ended}`).not.toHaveBeenCalled();
+      expect(app()).toMatchObject({ busy: false, notice: null });
+      storage.clear();
+    }
+  });
+
   it('ends it for a new program too', async () => {
     const { app, engine } = await openWith(THREE);
     await app().run();
