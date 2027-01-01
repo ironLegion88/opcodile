@@ -15,6 +15,7 @@ from backend.isa.mips32.assembler import MipsAssembler
 from backend.isa.mips32.disassembler import MipsDisassembler
 from backend.isa.mips32.machine import MipsSimulator, TEXT_START, DATA_START
 from backend.isa.mips32.fpu import float_to_bits32, double_to_bits64
+from backend.isa.mips32.semantics import AddressError
 from backend.timing_model import ConfigError, default_config
 
 
@@ -1839,3 +1840,40 @@ def test_a_computed_nan_is_the_canonical_one(operation, a, b):
         single, double = double, single
     assert result(f"{to_single} $f6, {operands}", single, [6]) == [0x7fc00000]
     assert result(f"{to_double} $f6, {operands}", double, [7, 6]) == [0x7ff80000, 0]
+
+
+def test_a_deep_stack_shows_its_first_words_and_those_around_the_pointer():
+    sim = build("""
+        li   $t0, 100
+    push:
+        addi $sp, $sp, -8
+        sw   $t0, 0($sp)
+        addi $t0, $t0, -1
+        bne  $t0, $zero, push
+    """)
+    top = sim.registers[29]
+    state = sim.run()
+    sp, view = state["registers"][29], state["memory_view"]
+    assert sp == top - 800
+    words = [a for a in view if a >= 0x7fff0000]
+    assert len(words) == 128
+    assert [view[sp + 8 * n] for n in range(3)] == [1, 2, 3] and view[top - 8] == 100
+    # What the Stack tab draws
+    assert all(a in view for a in [*range(sp - 16, sp + 4 * 31, 4), *range(top - 4 * 12, top + 4, 4)])
+
+
+@pytest.mark.parametrize("pointer", [0, 1, 0x00400000, 0x10010002, 0x7fffeffe, 0x7ffff000, 0x80000000, 0xffffffff])
+def test_any_number_in_the_stack_pointer_gives_a_state(pointer):
+    sim = build("nop")
+    sim.registers[29] = pointer
+    view = sim.get_state()["memory_view"]
+    assert all(a % 4 == 0 for a in view) and 0x7fffeffc in view
+
+
+def test_the_state_makes_up_no_words_around_a_stack_pointer_that_cannot_be_used():
+    sim = build("nop")
+    for pointer in (0x00400100, 0x20000000):
+        sim.registers[29] = pointer
+        with pytest.raises(AddressError):
+            sim.read_memory_unsigned(pointer, 4)
+        assert pointer not in sim.get_state()["memory_view"]
