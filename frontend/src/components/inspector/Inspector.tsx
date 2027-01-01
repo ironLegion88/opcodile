@@ -10,14 +10,14 @@ import Console from './Console';
 import WordGrid from './WordGrid';
 
 function DataSegment() {
-  const { data, heap } = useIsa().environment.start;
+  const { data } = useIsa().environment.start;
   const { sim, changeTick, live } = useMachine();
   const mem = sim?.memory_view ?? {};
   const changed = useMemo(() => new Map((sim?.last_change?.memory ?? []).map((m) => [m.addr - (m.addr % 4), m.old])), [sim]);
-  const addrs = Object.keys(mem).map(Number).filter((a) => a >= data && a < heap).sort((a, b) => a - b);
-  if (!live || !addrs.length) return <p className="caption py-6">Words in <span className="mono">.data</span> appear here once the program is loaded. The full address space, the heap and the caches are in <Link href="/memory">Memory</Link>.</p>;
-  const count = Math.min(64, Math.ceil((addrs[addrs.length - 1] - data + 4) / 4 / 4) * 4);
-  const words = Array.from({ length: count }, (_, i) => mem[String(data + i * 4)]);
+  let known = 0; // without a gap: a stack that a program has put into this region is in the state too
+  while (known < 64 && mem[String(data + known * 4)] !== undefined) known++;
+  if (!live || !known) return <p className="caption py-6">Words in <span className="mono">.data</span> appear here once the program is loaded. The full address space, the heap and the caches are in <Link href="/memory">Memory</Link>.</p>;
+  const words = Array.from({ length: Math.ceil(known / 4) * 4 }, (_, i) => mem[String(data + i * 4)]);
   return (
     <div className="flex flex-col gap-2">
       <WordGrid base={data} words={words} changed={changed} tick={changeTick} />

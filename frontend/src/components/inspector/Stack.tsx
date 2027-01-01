@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { stackPointers, uncommented } from '@/isa/derive';
 import { hex } from '@/lib/format';
+import { stackRows } from '@/lib/stack';
 import { lineForAddress, useIsa } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 
@@ -14,15 +16,38 @@ export default function Stack() {
   const written = new Map((sim?.last_change?.memory ?? []).map((m) => [m.addr >>> 0, m.old]));
   const textEnd = text + (assembled?.machine_code.length ?? 0) * 4;
 
-  const top = stack.start + 4;
-  const bottom = Math.max(sp - 16, top - 4 * 48);
-  const rows: number[] = [];
-  for (let a = top - 4; a >= bottom; a -= 4) rows.push(a >>> 0);
+  const { oldest, leftOut, newest } = stackRows(stack.start, sp);
   const used = Math.max(0, stack.start - sp); // a push moves the pointer first, so nothing is in the word it starts at
 
   if (!live) {
     return <p className="caption py-6">The stack appears once the program is running. <b>{stack.name}</b> starts at {hex(stack.start)} and the stack grows toward lower addresses as procedures push frames.</p>;
   }
+
+  const row = (a: number) => {
+    const v = mem[String(a)];
+    const inUse = a >= sp;
+    const was = written.get(a);
+    const isRet = v !== undefined && v >= text && v < textEnd && v % 4 === 0;
+    const retLine = isRet ? lineForAddress(assembled, v) : null;
+    return (
+      <tr key={a + ':' + (was !== undefined ? changeTick : 0)} className={`border-b border-rule last:border-b-0 ${!inUse ? 'text-ink-3' : ''} ${was !== undefined ? 'bg-control-tint settle' : ''}`}>
+        <td className="py-1 pl-3 mono text-[12.5px] text-ink-3">{hex(a)}</td>
+        <td className={`py-1 mono text-[13px] ${was !== undefined ? 'font-semibold' : ''}`}>
+          {v === undefined ? <span className="text-ink-3">—</span> : hex(v)}
+          {was !== undefined && <span className="was ml-2 text-[11.5px]">{hex(was)}</span>}
+        </td>
+        <td className={`py-1 text-[12.5px] ${inUse ? 'text-ink-2' : ''}`}>
+          {retLine ? <>return address → line {retLine} <span className="mono text-ink-3">{uncommented(sourceLines[retLine - 1] ?? '', language)}</span></> : inUse && v !== undefined && v !== 0 ? <span className="mono">{v | 0}</span> : ''}
+        </td>
+        <td className="py-1 pr-3 text-right">
+          <span className="inline-flex gap-1">
+            {a === sp && <span className="mono text-[11.5px] px-1.5 rounded bg-ink text-paper">{stack.name}</span>}
+            {frame && a === fp && fp !== 0 && <span className="mono text-[11.5px] px-1.5 rounded border border-ink-3">{frame.name}</span>}
+          </span>
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -37,31 +62,13 @@ export default function Stack() {
           </tr>
         </thead>
         <tbody>
-          {rows.map((a) => {
-            const v = mem[String(a)];
-            const inUse = a >= sp;
-            const was = written.get(a);
-            const isRet = v !== undefined && v >= text && v < textEnd && v % 4 === 0;
-            const retLine = isRet ? lineForAddress(assembled, v) : null;
-            return (
-              <tr key={a + ':' + (was !== undefined ? changeTick : 0)} className={`border-b border-rule last:border-b-0 ${!inUse ? 'text-ink-3' : ''} ${was !== undefined ? 'bg-control-tint settle' : ''}`}>
-                <td className="py-1 pl-3 mono text-[12.5px] text-ink-3">{hex(a)}</td>
-                <td className={`py-1 mono text-[13px] ${was !== undefined ? 'font-semibold' : ''}`}>
-                  {v === undefined ? <span className="text-ink-3">—</span> : hex(v)}
-                  {was !== undefined && <span className="was ml-2 text-[11.5px]">{hex(was)}</span>}
-                </td>
-                <td className={`py-1 text-[12.5px] ${inUse ? 'text-ink-2' : ''}`}>
-                  {retLine ? <>return address → line {retLine} <span className="mono text-ink-3">{uncommented(sourceLines[retLine - 1] ?? '', language)}</span></> : inUse && v !== undefined && v !== 0 ? <span className="mono">{v | 0}</span> : ''}
-                </td>
-                <td className="py-1 pr-3 text-right">
-                  <span className="inline-flex gap-1">
-                    {a === sp && <span className="mono text-[11.5px] px-1.5 rounded bg-ink text-paper">{stack.name}</span>}
-                    {frame && a === fp && fp !== 0 && <span className="mono text-[11.5px] px-1.5 rounded border border-ink-3">{frame.name}</span>}
-                  </span>
-                </td>
-              </tr>
-            );
-          })}
+          {oldest.map(row)}
+          {leftOut > 0 && (
+            <tr className="border-b border-rule">
+              <td colSpan={4} className="py-1.5 px-3 text-[12.5px] text-ink-2">{leftOut.toLocaleString('en')} {leftOut === 1 ? 'word' : 'words'} between these are not shown. <Link href="/memory">Memory</Link> shows any address.</td>
+            </tr>
+          )}
+          {newest.map(row)}
         </tbody>
       </table>
     </div>
