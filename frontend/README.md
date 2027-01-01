@@ -28,7 +28,7 @@ node --no-warnings scripts/check-site.mjs    # opens every page and runs every e
 npm run test:pages                            # its pages in Chrome: keyboard, accessibility (axe), appearance; in tests/pages
 ```
 
-`npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all of these, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+`npm run build` type-checks as well, so it fails on anything the first command reports. CI runs all of these, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
 
 What the pages say is kept as text in `tests/pages/reference/texts-*.txt`, for an integer program, a floating-point program and one that stops with an exception. When a text is meant to change, run `npm run test:pages -- texts --update-snapshots`, read the diff and commit it.
 
