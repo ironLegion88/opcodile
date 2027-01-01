@@ -167,7 +167,10 @@ class Script:
         ask("break: watch", "breakpoints", {"breakpoints": [], "watchpoints": [0x10010000]})
         self.run("break: a watched store")
         ask("break: clear", "breakpoints", {"breakpoints": [], "watchpoints": []})
-        for patch in ({"predictor": "2bit"}, {"config": {"forwarding": False}}, {"l1d": {"size": 1000}}, {"nope": 1}, {"forwarding": 1}):
+        for patch in ({"predictor": "2bit"}, {"config": {"forwarding": False}}, {"l1d": {"size": 1000}}, {"nope": 1}, {"forwarding": 1},
+                      {"branch_stage": "MEM"}, {"ex_cycles": {"multiply": 4, "divide": 20}},
+                      {"l1d": {"size": 32, "block": 4, "assoc": 2, "replacement": "random", "miss_penalty": 9}},
+                      {"l1i": {"size": 32, "block": 4, "assoc": 2, "replacement": "fifo", "miss_penalty": 7}}):
             ask(f"config: {json.dumps(patch)}", "config", patch)
         for params in ({"addr": "0x10010002", "words": "3"}, {"addr": 268500992}, {"addr": "zz"}, {"words": 4}, {"addr": -4},
                        {"addr": 0, "words": 0}, {"addr": 0, "words": 257}, {"addr": "0xffffffff", "words": 2}):

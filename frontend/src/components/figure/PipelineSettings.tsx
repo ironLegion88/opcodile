@@ -28,8 +28,8 @@ export default function PipelineSettings() {
       {cfg.branch_stage && <SelectField label="Branches resolved in" value={cfg.branch_stage} options={BRANCH_STAGES} onChange={(branch_stage) => void set({ branch_stage })} />}
       {cfg.ex_cycles && (
         <>
-          <div className="w-28"><NumberField label="Cycles to multiply" value={cfg.ex_cycles.multiply} min={1} max={100} onChange={(multiply) => set({ ex_cycles: { multiply } })} /></div>
-          <div className="w-28"><NumberField label="Cycles to divide" value={cfg.ex_cycles.divide} min={1} max={100} onChange={(divide) => set({ ex_cycles: { divide } })} /></div>
+          <div className="w-40"><NumberField label="Integer multiply, in cycles" value={cfg.ex_cycles.multiply} min={1} max={100} onChange={(multiply) => set({ ex_cycles: { multiply } })} /></div>
+          <div className="w-40"><NumberField label="Integer divide, in cycles" value={cfg.ex_cycles.divide} min={1} max={100} onChange={(divide) => set({ ex_cycles: { divide } })} /></div>
         </>
       )}
     </div>
