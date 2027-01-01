@@ -85,10 +85,10 @@ test('a tab says that the simulator holds its program', async ({ page }) => {
   await page.getByRole('tab', { name: 'mine.s' }).click();
   await expect(page.locator('header [role=status]')).toHaveText(/^(Ready|Loaded) · /);
   await page.keyboard.press('F10');
-  await expect(page.getByRole('tab', { name: 'mine.s, paused at step 1' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'mine.s (paused at step 1)' })).toBeVisible();
   await page.getByRole('tab', { name: 'factorial.s' }).click();
   await expect(page.getByRole('tab', { name: 'factorial.s', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab', { name: 'mine.s, paused at step 1' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'mine.s (paused at step 1)' })).toBeVisible();
 });
 
 test('the commands of the editor change the program and its breakpoints', async ({ page }) => {
@@ -232,7 +232,7 @@ for (const theme of ['light', 'dark']) {
     await page.getByRole('tab', { name: 'mine.s' }).click();
     await expect(page.locator('header [role=status]')).toHaveText(/^(Ready|Loaded) · /);
     await page.keyboard.press('F10');
-    await expect(page.getByRole('tab', { name: 'mine.s, paused at step 1' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'mine.s (paused at step 1)' })).toBeVisible();
     for (const width of [1440, 820, 320]) {
       await page.setViewportSize({ width, height: 900 });
       const there = width >= 768;

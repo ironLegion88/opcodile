@@ -39,7 +39,7 @@ function Tab({ program: { id, name, unsaved } }: { program: Listed }) {
       <span className="max-w-[260px] truncate">{name}</span>
       {run && (
         <>
-          <span className="sr-only">, {run}</span>
+          <span className="sr-only">({run})</span>
           <span aria-hidden="true" title={run} className={`ml-1 w-2 h-2 rounded-full ${paused ? 'bg-ink' : 'bg-control motion-safe:animate-pulse'}`} />
         </>
       )}
