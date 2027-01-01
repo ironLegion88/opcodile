@@ -18,7 +18,8 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext }>({
   page: async ({ warm, viewport, baseURL }, run) => {
     const page = await warm.newPage(), errors: string[] = [];
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    page.on('pageerror', (e) => errors.push(String(e)));
+    // Monaco leaves this one uncaught when a program goes within 50 ms of a move of the cursor, for which it looks for equal words
+    page.on('pageerror', (e) => { if (String(e) !== 'Canceled: Canceled') errors.push(String(e)); });
     if (viewport) await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const goto = page.goto.bind(page);

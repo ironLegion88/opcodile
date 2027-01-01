@@ -28,7 +28,7 @@ test('an example leaves the program alone, which is as it was when it comes back
   await list.selectOption('bubble');
   await page.reload();
   await expect(list.locator('option:checked')).toHaveText('bubble_sort.s');
-  await expect(list.locator('optgroup[label=Open] option')).toHaveText(['factorial.s', 'mine.s', 'bubble_sort.s']);
+  await expect(list.locator('optgroup[label="Open programs"] option')).toHaveText(['factorial.s', 'mine.s', 'bubble_sort.s']);
 });
 
 test('the list of programs opens at a key and changes nothing by itself', async ({ page }) => {
@@ -42,7 +42,7 @@ test('the list of programs opens at a key and changes nothing by itself', async 
     await page.keyboard.press('Escape');
     await expect.poll(() => list.evaluate((el) => el.matches(':open'))).toBe(false);
   }
-  await expect(list.locator('optgroup[label=Open] option')).toHaveCount(1);
+  await expect(list.locator('optgroup[label="Open programs"] option')).toHaveCount(1);
 });
 
 test('the program menu works from the keyboard: download, close, delete and take it back', async ({ page }) => {
