@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { isaOf } from '@/isa';
+import { challengeOf, isaOf } from '@/isa';
 import { EXAMPLES } from '@/isa/mips32/examples';
-import type { AssembleResult } from '@/lib/types';
+import type { TestResult } from '@/lib/engine/types';
+import type { AssembleResult, SimConfig } from '@/lib/types';
 import { FakeEngine, machine } from './fake-engine';
 import { FakeStorage } from './fake-storage';
 
@@ -46,6 +47,9 @@ const stored = (id: string) => JSON.parse(storage.getItem(DOC + id)!);
 
 /** Everything that waits for an answer has had it. */
 const settled = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+
+/** The same with a simulator that answers in turn. */
+const quiet = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
 
 /** A promise to settle by hand. */
 function later<T>() {
@@ -1773,5 +1777,497 @@ describe('another program in the editor than in the machine', () => {
     await settled();
     engine.status({ phase: 'starting' });
     expect(app().notice).toBeNull();
+  });
+});
+
+describe('a challenge', () => {
+  /** One that leaves the settings alone, and one that brings its own. */
+  const PLAIN = 'mips32/sum-array', TIMED = 'mips32/no-stalls';
+  const [plain, timed] = [PLAIN, TIMED].map((id) => challengeOf(id)!), draft = (id: string) => `challenge/${id}`;
+  const SOLVED = 'opcodile.challenge.v1.';
+  const DEFAULTS: SimConfig = { ...timed.timing!, forwarding: false, predictor: 'taken' };
+  const answer = (patch: Partial<TestResult> = {}): TestResult =>
+    ({ status: 'passed', message: null, line: null, expected: null, actual: null, costs: { instructions: 9, cycles: 20, stalls: 2 }, goals: [], ...patch });
+
+  /** The app with a simulator that says its settings, and a program of the learner's. */
+  const start = async (more: Parameters<typeof open>[0] = {}) => {
+    const it = await open({ draft: { fileName: 'test.s', source: THREE, exampleId: null, breakpoints: [] }, ready: false, ...more });
+    it.engine.current = machine({ config: DEFAULTS });
+    it.engine.status({ phase: 'ready', fresh: true });
+    await settled();
+    it.engine.setConfig.mockClear();
+    return { ...it, mine: it.app().doc, config: () => it.engine.current.config };
+  };
+
+  it('opens beside the other programs, and changes nothing in the machine', async () => {
+    const { app, engine, mine, config } = await start();
+    await app().step();
+    expect(app().openChallenge(TIMED)).toBe(true);
+    await settled();
+    expect(app()).toMatchObject({ doc: draft(TIMED), fileName: 'no-stalls.s', source: timed.starter, challenge: TIMED, test: 0, own: false, sim: { steps: 1 }, loaded: { doc: mine } });
+    expect(app().open.map((o) => o.name)).toEqual(['test.s', 'no-stalls.s']);
+    expect(engine.loadTest).not.toHaveBeenCalled();
+    expect(config()).toEqual(DEFAULTS);
+    app().show(mine);
+    expect(app()).toMatchObject({ challenge: null, sim: { steps: 1 } });
+    expect(app().openChallenge('mips32/no-such')).toBe(false);
+    expect(app().doc).toBe(mine);
+  });
+
+  it('starts from its first test, or from the one that is chosen', async () => {
+    const { app, engine, isLive, runOf, mine } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    await app().step();
+    expect(engine.loadTest.mock.calls).toEqual([[THREE, plain.spec, 0]]);
+    expect(app().loaded).toMatchObject({ doc: draft(PLAIN), challenge: { id: PLAIN, test: 0 } });
+    await app().step();
+    expect(engine.loadTest).toHaveBeenCalledTimes(1);
+    expect(runOf(app(), draft(PLAIN))).toBe('paused at step 2');
+
+    app().setTest(1);
+    expect(isLive(app())).toBe(false);
+    expect(runOf(app(), draft(PLAIN))).toBeNull();
+    app().show(mine);
+    expect(runOf(app(), draft(PLAIN))).toBeNull();
+    app().show(draft(PLAIN));
+    expect(app().test).toBe(1);
+    await app().step();
+    expect(engine.loadTest).toHaveBeenLastCalledWith(THREE, plain.spec, 1);
+    expect(app().sim?.steps).toBe(1);
+    await app().reset();
+    expect(engine.loadTest).toHaveBeenCalledTimes(3);
+    app().setTest(7);
+    expect(app().test).toBe(1);
+    expect(engine.load).not.toHaveBeenCalled();
+  });
+
+  it('ends a run when another test is chosen, but not when the same one is', async () => {
+    const { app, engine } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    await app().run();
+    app().setTest(0);
+    expect(engine.pause).not.toHaveBeenCalled();
+    app().setTest(1);
+    expect(engine.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the learner their settings if it has none', async () => {
+    const { app, engine, settingsFrom } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    await app().step();
+    expect(settingsFrom(app())).toBeNull();
+    await app().setConfig({ forwarding: true });
+    expect(engine.setConfig.mock.calls).toEqual([[{ forwarding: true }]]);
+  });
+
+  it('has its own settings while the machine holds it, and the learner gets theirs back with the next program', async () => {
+    const { app, engine, mine, config, settingsFrom } = await start({ config: { forwarding: false } });
+    await app().setConfig({ predictor: '2bit' });
+    const own = config(), saved = storage.getItem(CONFIG);
+    expect(JSON.parse(saved!)).toEqual(own);
+    app().openChallenge(TIMED);
+    app().setSource(THREE);
+    await app().run();
+    expect(config()).toEqual(timed.timing);
+    expect(app().sim).toMatchObject({ state: 'running' });
+    // After the program is there, so that the run before is not timed again, and before it runs
+    const order = (f: { mock: { invocationCallOrder: number[] } }) => f.mock.invocationCallOrder.at(-1)!;
+    expect(order(engine.loadTest)).toBeLessThan(order(engine.setConfig));
+    expect(order(engine.setConfig)).toBeLessThan(order(engine.run));
+    expect(settingsFrom(app())).toBe(timed.spec.title);
+
+    engine.report({ state: 'finished' });
+    await app().setConfig({ forwarding: false });
+    expect(config()).toEqual(timed.timing);
+    expect(app().notice).toMatchObject({ kind: 'info', text: expect.stringContaining(timed.spec.title) });
+    app().show(mine);
+    await settled();
+    expect(config()).toEqual(timed.timing); // it still holds the challenge
+    await app().setConfig({ forwarding: false });
+    expect(config()).toEqual(timed.timing);
+
+    await app().step();
+    expect(config()).toEqual(own);
+    expect(app().sim?.config).toEqual(own);
+    expect(settingsFrom(app())).toBeNull();
+    expect(storage.getItem(CONFIG)).toBe(saved);
+  });
+
+  it('gives the settings back also when nothing takes its place', async () => {
+    for (const how of ['errors', 'everything deleted'] as const) {
+      storage = new FakeStorage();
+      vi.stubGlobal('localStorage', storage);
+      const { app, config } = await start();
+      app().openChallenge(TIMED);
+      app().setSource(THREE);
+      await app().step();
+      expect(config()).toEqual(timed.timing);
+      if (how === 'errors') { app().setSource('bad'); await app().reset(); } else await app().removeAll();
+      expect(app().loaded).toBeNull();
+      expect(config(), how).toEqual(DEFAULTS);
+    }
+  });
+
+  it('leaves everything as it was if the program cannot run the test', async () => {
+    const { app, engine, EngineError, mine, config } = await start();
+    await app().step();
+    app().openChallenge(TIMED);
+    app().setSource(THREE);
+    engine.loadTest.mockRejectedValueOnce(new EngineError('refused', 'There is no label sum.'));
+    await app().step();
+    expect(app()).toMatchObject({ busy: false, notice: { kind: 'error', text: 'There is no label sum.' }, loaded: { doc: mine }, sim: { steps: 1 } });
+    expect(engine.setConfig).not.toHaveBeenCalled();
+    expect(config()).toEqual(DEFAULTS);
+  });
+
+  it('is loaded again before it runs if its settings did not arrive', async () => {
+    const { app, engine, EngineError, config } = await start();
+    app().openChallenge(TIMED);
+    app().setSource(THREE);
+    engine.setConfig.mockRejectedValueOnce(new EngineError('unreachable', 'gone'));
+    await app().run();
+    expect(engine.run).not.toHaveBeenCalled();
+    expect(app()).toMatchObject({ busy: false, loaded: null, notice: { text: 'gone' } });
+    await app().run();
+    expect(engine.loadTest).toHaveBeenCalledTimes(2);
+    expect(config()).toEqual(timed.timing);
+    expect(engine.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not leave its settings to a program that is loaded right after it', async () => {
+    const { app, engine, config, mine } = await start();
+    app().openChallenge(TIMED);
+    app().setSource(THREE);
+    await settled();
+    const first = app().step();
+    app().show(mine);
+    await Promise.all([first, app().reset()]);
+    await settled();
+    expect(app().loaded).toMatchObject({ doc: mine });
+    expect(engine.current.state).toBe('loaded');
+    expect(config()).toEqual(DEFAULTS);
+  });
+
+  it('has the learner\'s settings in a simulator that starts anew, and its own again when it is run', async () => {
+    for (const saves of [true, false]) {
+      storage = new FakeStorage();
+      vi.stubGlobal('localStorage', storage);
+      const { app, engine, config } = await start();
+      storage.refuses = !saves;
+      await app().setConfig({ predictor: '1bit' });
+      const own = config();
+      app().openChallenge(TIMED);
+      app().setSource(THREE);
+      await app().step();
+      engine.status({ phase: 'starting' });
+      engine.current = machine({ config: DEFAULTS });
+      engine.status({ phase: 'ready', fresh: true });
+      await settled();
+      expect(config()).toEqual(own);
+      await app().step();
+      expect(config()).toEqual(timed.timing);
+    }
+  });
+
+  it('does not mix up the settings when it is run while the simulator starts', async () => {
+    const changed: SimConfig = { ...DEFAULTS, predictor: '1bit' };
+    for (const saved of [changed, undefined]) for (const before of ['nothing', 'another program', 'the challenge']) {
+      const which = `${saved ? 'saved' : 'default'} settings, ${before} before`;
+      storage = new FakeStorage();
+      vi.stubGlobal('localStorage', storage);
+      if (saved) storage.setItem(CONFIG, JSON.stringify(saved));
+      const { app, engine } = await open({ draft: { fileName: 'test.s', source: THREE, exampleId: null, breakpoints: [] }, ready: false });
+      const mine = app().doc, ready = later<void>();
+      engine.current = machine({ config: DEFAULTS });
+      if (before !== 'nothing') {
+        engine.status({ phase: 'ready', fresh: true });
+        await settled();
+        if (before === 'another program') await app().step();
+      }
+      app().openChallenge(TIMED);
+      app().setSource(THREE);
+      await app().assemble();
+      if (before === 'the challenge') await app().step();
+      engine.status({ phase: 'starting' });
+      engine.current = machine({ config: DEFAULTS });
+      engine.answerInTurn(ready.promise);
+      const run = app().run();
+      await settled();
+      engine.status({ phase: 'ready', fresh: true });
+      ready.resolve();
+      await run;
+      await quiet();
+      expect(engine.current, which).toMatchObject({ state: 'running', config: timed.timing });
+      engine.report({ state: 'finished' });
+      engine.status({ phase: 'ready', fresh: false }); // it had been slow
+      await quiet();
+      app().show(mine);
+      await app().step();
+      await quiet();
+      expect(engine.current.config, which).toEqual(saved ?? DEFAULTS);
+      await app().setConfig({ predictor: '2bit' });
+      expect(JSON.parse(storage.getItem(CONFIG)!), which).toEqual({ ...DEFAULTS, predictor: '2bit' });
+    }
+  });
+
+  it('is not taken for the learner\'s settings when the simulator was slow while those were on their way back', async () => {
+    const { app, engine, mine, config } = await start();
+    app().openChallenge(TIMED);
+    app().setSource(THREE);
+    await app().step();
+    app().show(mine);
+    await settled();
+    engine.answerInTurn();
+    const step = app().step();
+    engine.status({ phase: 'ready', fresh: false }); // it asks for the state before the program is there
+    await step;
+    await quiet();
+    expect(config()).toEqual(DEFAULTS);
+    app().show(draft(TIMED));
+    await app().step();
+    app().show(mine);
+    await app().step();
+    await quiet();
+    expect(config()).toEqual(DEFAULTS);
+  });
+
+  it('has left its settings in a server that an earlier page used, and the learner gets theirs back', async () => {
+    for (const config of [{ ...DEFAULTS, predictor: '1bit' as const }, '{', undefined]) {
+      storage = new FakeStorage();
+      vi.stubGlobal('localStorage', storage);
+      if (config) storage.setItem(CONFIG, typeof config === 'string' ? config : JSON.stringify(config));
+      const { app, engine } = await open({ draft: { fileName: 'test.s', source: THREE, exampleId: null, breakpoints: [] }, ready: false });
+      engine.current = machine({ state: 'paused', config: timed.timing! });
+      engine.status({ phase: 'ready', fresh: false });
+      await settled();
+      expect(app().sim).toMatchObject({ state: 'paused' });
+      await app().step();
+      expect(engine.current.config).toEqual(typeof config === 'object' ? config : timed.timing); // nobody knows better
+    }
+  });
+
+  it('is checked test by test, and then solved with what the test of its goal costs', async () => {
+    const { app, engine, mine } = await start();
+    app().openChallenge(TIMED);
+    app().setSource(THREE);
+    const at = timed.spec.test.findIndex((t) => t.name === timed.spec.goal![0].test);
+    expect(at).toBeGreaterThan(0);
+    const slow = later<TestResult>(), costs = { instructions: 200, cycles: 245, stalls: 0 };
+    engine.check.mockImplementation(async (_, __, n) => (n === at ? slow.promise : answer()));
+    const check = app().check();
+    await settled();
+    expect(app().checked).toMatchObject({ source: THREE, running: true, results: [{ status: 'passed' }] });
+    void app().check(); // one at a time
+    app().setSource('edited meanwhile');
+    app().show(mine);
+    expect(app().checked).toBeNull();
+    slow.resolve(answer({ costs }));
+    await check;
+    expect(engine.check.mock.calls).toEqual(timed.spec.test.map((_, n) => [THREE, timed.spec, n]));
+    expect(app().solved).toEqual({ [TIMED]: { version: timed.spec.version, source: THREE, costs } });
+    expect(JSON.parse(storage.getItem(SOLVED + TIMED)!)).toMatchObject({ solved: true, source: THREE });
+    app().show(draft(TIMED));
+    expect(app().checked).toMatchObject({ source: THREE, running: false, results: timed.spec.test.map(() => ({ status: 'passed' })) });
+    expect(engine.loadTest).not.toHaveBeenCalled();
+    expect((await start()).app().solved).toHaveProperty([TIMED]); // when the page is opened again
+  });
+
+  it('is not solved by a program that fails a test or misses a goal, and the other tests are run all the same', async () => {
+    const { app, engine } = await start();
+    await app().check(); // no challenge, nothing to check
+    expect(engine.check).not.toHaveBeenCalled();
+    app().openChallenge(PLAIN);
+    for (const status of ['failed', 'goal-missed'] as const) {
+      engine.check.mockClear();
+      engine.check.mockResolvedValueOnce(answer({ status, message: 'no' }));
+      await app().check();
+      expect(app().checked!.results.map((r) => r.status)).toEqual([status, ...plain.spec.test.slice(1).map(() => 'passed')]);
+    }
+    expect(app().solved).toEqual({});
+  });
+
+  it('runs no further test after one that does not end, or if none can run', async () => {
+    const { app, engine, EngineError } = await start();
+    app().openChallenge(PLAIN);
+    for (const result of [answer({ status: 'not-built', costs: null }), answer({ status: 'failed', costs: { instructions: 20_001, cycles: 1, stalls: 0 } })]) {
+      engine.check.mockClear();
+      engine.check.mockResolvedValueOnce(result);
+      await app().check();
+      expect(engine.check).toHaveBeenCalledTimes(1);
+      expect(app().checked).toMatchObject({ running: false, results: [result] });
+    }
+    engine.check.mockRejectedValueOnce(new EngineError('refused', 'This challenge cannot be used.'));
+    await app().check();
+    expect(app()).toMatchObject({ checked: { running: false, results: [] }, notice: { text: 'This challenge cannot be used.' }, solved: {} });
+  });
+
+  it('stays unsolved if all work is deleted during its check, here or in another browser tab', async () => {
+    for (const here of [true, false]) {
+      const { app, engine, tell } = await start();
+      app().openChallenge(PLAIN);
+      app().setSource(THREE);
+      const slow = later<TestResult>();
+      engine.check.mockReturnValueOnce(slow.promise);
+      const check = app().check();
+      if (here) await app().removeAll();
+      else {
+        for (const key of [...storage.entries.keys()].filter((k) => k.startsWith('opcodile.'))) storage.removeItem(key);
+        storage.setItem('opcodile.cleared.v1', 'by another one');
+      }
+      slow.resolve(answer());
+      await check;
+      expect(app().solved).toEqual({});
+      expect([...storage.entries.keys()].filter((k) => k.startsWith(SOLVED))).toEqual([]);
+      tell('storage', { key: 'opcodile.cleared.v1' });
+      await settled();
+      app().openChallenge(PLAIN);
+      expect(app()).toMatchObject({ source: plain.starter, checked: null, test: 0, solved: {} });
+    }
+  });
+
+  it('is said to be forgotten later if the browser has no room', async () => {
+    const { app } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    storage.removeItem(`opcodile.versions.v1.${draft(PLAIN)}`); // which would make room
+    storage.room = storage.used;
+    await app().check();
+    expect(app().solved).toHaveProperty([PLAIN]);
+    expect(app().notice).toMatchObject({ kind: 'error', text: expect.stringContaining(`“${plain.spec.title}” is solved, but this browser has no room left`) });
+  });
+
+  it('is solved in every browser tab', async () => {
+    const { app, tell } = await start(), key = SOLVED + PLAIN;
+    storage.setItem(key, '{"solved": true, "version": 1}');
+    tell('storage', { key });
+    expect(app().solved).toEqual({ [PLAIN]: { version: 1 } });
+  });
+
+  it('shows the draft of another browser tab in place of what it starts with', async () => {
+    const { app, tell } = await start(), key = DOC + draft(PLAIN);
+    app().openChallenge(PLAIN);
+    expect(app().own).toBe(false);
+    storage.setItem(key, JSON.stringify({ name: 'sum-array.s', source: THREE, rev: 'theirs', origin: { kind: 'challenge', id: PLAIN } }));
+    tell('storage', { key });
+    expect(app()).toMatchObject({ doc: draft(PLAIN), source: THREE, own: true, challenge: PLAIN });
+    app().setSource('mine');
+    expect(stored(draft(PLAIN)).source).toBe('mine');
+  });
+
+  it('stays solved when its draft is deleted, and starts anew', async () => {
+    const { app } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    await app().check();
+    app().setTest(1);
+    app().remove();
+    expect(app().solved[PLAIN]).toEqual({ version: 1, costs: { instructions: 1, cycles: 5, stalls: 0 } });
+    app().openChallenge(PLAIN);
+    expect(app()).toMatchObject({ source: plain.starter, own: false, checked: null, test: 0 });
+    // Undo puts the draft where the challenge is open as it starts
+    app().undoDelete();
+    await settled();
+    expect(app()).toMatchObject({ doc: draft(PLAIN), source: THREE, own: true, solved: { [PLAIN]: { source: THREE } } });
+    expect(app().assembledFor).toBe(THREE);
+  });
+
+  it('gets back a draft that was deleted from the list while it is open as it starts', async () => {
+    const { app, mine } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    app().show(mine);
+    app().remove(draft(PLAIN));
+    app().openChallenge(PLAIN);
+    await app().run();
+    app().undoDelete();
+    await settled();
+    expect(app()).toMatchObject({ doc: draft(PLAIN), source: THREE, own: true, deleted: null, sim: { state: 'paused' } });
+  });
+
+  it('is an ordinary program as a copy', async () => {
+    const { app } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    app().duplicate();
+    expect(app()).toMatchObject({ fileName: 'sum-array-2.s', source: THREE, challenge: null });
+    app().openChallenge(PLAIN);
+    expect(app().doc).toBe(draft(PLAIN));
+  });
+
+  it('is told apart from a program of the same name', async () => {
+    const { app } = await open({ draft: { fileName: 'sum-array.s', source: THREE, exampleId: null, breakpoints: [] } });
+    app().openChallenge(PLAIN);
+    expect(app().open.map((o) => o.label)).toEqual(['sum-array.s', 'sum-array.s · start']);
+  });
+
+  it('never loses a text or mixes up the settings, whatever the learner does', async () => {
+    const numbers = (seed: number) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+    for (let seed = 1; seed <= 40; seed++) {
+      storage = new FakeStorage();
+      vi.stubGlobal('localStorage', storage);
+      const next = numbers(seed * 7919), pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)];
+      const session = new FakeStorage(), log: string[] = [], alive = new Set<string>([THREE]);
+      let it = await start({ session }), own = DEFAULTS, typed = 0, solved = false;
+      for (let n = 0; n < 40; n++) {
+        const { app, engine } = it, { doc, source, own: isOwn } = app();
+        const what = pick(['edit', 'edit', 'edit', 'challenge', 'challenge', 'timed', 'timed', 'example', 'new', 'show', 'close', 'remove', 'undo', 'step', 'step', 'run', 'reset', 'config', 'test', 'check', 'restart', 'reload']);
+        log.push(what);
+        // Every other time the next thing begins before this one is done
+        const done: Promise<unknown>[] = [];
+        switch (what) {
+          case 'edit': {
+            const text = `line ${++typed}\n${pick(['', 'bad', 'more'])}`;
+            app().setSource(text);
+            if (isOwn) alive.delete(source);
+            alive.add(text);
+            break;
+          }
+          case 'challenge': app().openChallenge(PLAIN); break;
+          case 'timed': app().openChallenge(TIMED); break;
+          case 'example': app().openExample(pick(EXAMPLES).id); break;
+          case 'new': app().newFile(); break;
+          case 'show': app().show(pick([...app().open, ...app().others]).id); break;
+          case 'close': app().close(); break;
+          case 'remove': app().remove(doc); if (isOwn) alive.delete(source); break;
+          case 'undo': { const back = app().deleted?.doc.source; app().undoDelete(); if (back !== undefined) alive.add(back); break; }
+          case 'step': done.push(app().step()); break;
+          case 'run': done.push(app().run()); break;
+          case 'reset': done.push(app().reset()); break;
+          case 'config': {
+            await settled();
+            if (engine.current.state === 'running') await app().pause();
+            const locked = it.settingsFrom(app()) !== null, predictor = pick(['taken', 'not-taken', '1bit', '2bit'] as const);
+            await app().setConfig({ predictor });
+            if (!locked) own = { ...own, predictor };
+            break;
+          }
+          case 'test': app().setTest(pick([0, 1])); break;
+          case 'check': done.push(app().check()); break;
+          case 'restart':
+            await settled();
+            engine.status({ phase: 'starting' });
+            engine.current = machine({ config: DEFAULTS });
+            engine.status({ phase: 'ready', fresh: true });
+            break;
+          case 'reload': await settled(); it = await start({ session, draft: undefined }); break;
+        }
+        if (next() < 0.5) { await Promise.all(done); await settled(); }
+        const why = `seed ${seed}: ${log.join(', ')}`, now = it.app();
+        const there = new Set([...storage.entries].filter(([k]) => k.startsWith(DOC)).map(([, v]) => JSON.parse(v).source as string));
+        for (const text of alive) if (!there.has(text)) expect.fail(`${JSON.stringify(text)} is lost. ${why}`);
+        if (now.source !== it.sourceOf(now.doc)) expect.fail(`The editor shows another text than is kept. ${why}`);
+        if (solved && !(PLAIN in now.solved || TIMED in now.solved)) expect.fail(`A challenge is not solved any more. ${why}`);
+        solved ||= PLAIN in now.solved || TIMED in now.solved;
+      }
+      await settled();
+      const { app, engine } = it, why = `seed ${seed}: ${log.join(', ')}`;
+      expect(engine.current.config, why).toEqual(it.settingsFrom(app()) === null ? own : timed.timing);
+      if (app().loaded && app().sim) expect(app().sim!.config, why).toEqual(engine.current.config);
+      const saved = storage.getItem(CONFIG);
+      if (saved) expect(JSON.parse(saved), why).toEqual(own);
+    }
   });
 });

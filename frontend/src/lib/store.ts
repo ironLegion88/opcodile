@@ -1,10 +1,11 @@
 'use client';
 
 import { create } from 'zustand';
-import { isProgramKey, openDocuments, visible, type Doc, type DocId, type Documents, type Kept, type Removed } from './documents';
-import { createEngine, EngineError, type EngineStatus } from './engine';
-import { isaOf } from '@/isa';
-import type { AsmProblem, AssembleResult, ConfigPatch, SimState } from './types';
+import { isProgramKey, openDocuments, visible, type Doc, type DocId, type Documents, type Kept, type Removed, type Solved } from './documents';
+import { createEngine, EngineError, type EngineStatus, type TestResult } from './engine';
+import { challengeOf, isaOf } from '@/isa';
+import { STOP_AFTER } from '@/isa/challenge';
+import type { AsmProblem, AssembleResult, ConfigPatch, SimConfig, SimState } from './types';
 
 /** The inspector's tabs for what every machine has. The instruction set adds its own: IsaModule.panels. */
 export const TABS = [
@@ -26,7 +27,18 @@ export interface Listed { id: DocId; name: string; label: string; unsaved: boole
 /** A deleted program: whether it was in the editor, and the one that was deleted before it and can be brought back after it. */
 export interface Deleted extends Removed { front: boolean; before: Deleted | null }
 
-/** What the assembler made of a program, and its seed: kept while another one is in the editor, and not stored. */
+/** What the tests of a challenge say about a program. */
+export interface Checked {
+  /** Tells this check from any other one. */
+  run: number;
+  /** The text that was checked, which may have been edited since. */
+  source: string;
+  /** In the order of the tests. Fewer than there are if it goes on, or if it ended before the last one. */
+  results: TestResult[];
+  running: boolean;
+}
+
+/** What the assembler made of a program, its seed, and what is chosen and known of its challenge: kept while another one is in the editor, and not stored. */
 interface Work {
   /** The last result without errors, and the text that it is of. */
   assembled: AssembleResult | null;
@@ -36,11 +48,20 @@ interface Work {
   answeredFor: string | null;
   /** What random numbers start from in every run; null for others each time. Not stored: it has the life of a run. */
   seed: number | null;
+  /** The number of the test, from 0, that a run of a challenge starts from. */
+  test: number;
+  checked: Checked | null;
 }
-const NO_WORK: Work = { assembled: null, assembledFor: null, problems: [], answeredFor: null, seed: null };
+/** What tells a program as it came from one of the learner's with the same name. */
+const AS_IT_CAME: Partial<Record<string, string>> = { example: ' · original', new: ' · empty', challenge: ' · start' };
+const NO_WORK: Work = { assembled: null, assembledFor: null, problems: [], answeredFor: null, seed: null, test: 0, checked: null };
 
 /** What the machine was loaded with: whose program, its name and text, what the assembler made of it, and its seed. */
-export interface Loaded { doc: DocId; name: string; source: string; result: AssembleResult; seed: number | null }
+export interface Loaded {
+  doc: DocId; name: string; source: string; result: AssembleResult; seed: number | null;
+  /** The challenge, by the name that `challengeOf` takes, and its test that the program is at; null if it is for none. */
+  challenge: { id: string; test: number } | null;
+}
 
 interface Store {
   /** The program in the editor. Two programs are two also if their texts are the same; an edit changes the id only after a conflict. */
@@ -56,6 +77,14 @@ interface Store {
   unsaved: ReturnType<Documents['unsaved']>;
   /** The program that was deleted last, until it is brought back or let go. */
   deleted: Deleted | null;
+  /** The challenge that the program in the editor is for, by the name that `challengeOf` takes; null if it is for none. */
+  challenge: string | null;
+  /** The number of the test that Run, Step and Reset start from, if it is for one. */
+  test: number;
+  /** What the last check of the program in the editor said. */
+  checked: Checked | null;
+  /** The solved challenges by their names. */
+  solved: Record<string, Solved>;
 
   assembled: AssembleResult | null;
   assembledFor: string | null;
@@ -95,6 +124,12 @@ interface Store {
   show: (id: DocId) => void;
   openExample: (id: string) => void;
   newFile: () => void;
+  /** Opens the learner's draft for a challenge beside the other programs, or what it starts with. False if there is no such challenge. */
+  openChallenge: (id: string) => boolean;
+  /** Chooses the test that Run, Step and Reset start from. */
+  setTest: (test: number) => void;
+  /** Checks the program in the editor against the tests of its challenge, one after the other. The machine and its run stay as they are. */
+  check: () => Promise<void>;
   /** Opens a copy of the program in the editor, which the browser keeps. */
   duplicate: () => void;
   /** Gives a program another name, and says why if it cannot have that one. */
@@ -107,7 +142,7 @@ interface Store {
   undoDelete: () => void;
   /** Lets all deleted programs go. */
   forgetDeleted: () => void;
-  /** Deletes all programs from the browser, and what the machine has of one. Settings stay. */
+  /** Deletes all programs from the browser, which challenges are solved, and what the machine has of a program. Settings stay. */
   removeAll: () => Promise<void>;
   /** Reads the list of programs again, to which other browser tabs can have added some. */
   refresh: () => void;
@@ -127,6 +162,7 @@ interface Store {
   reset: () => Promise<void>;
   provideInput: (value: string) => Promise<void>;
   toggleBreakpoint: (line: number) => void;
+  /** Changes the learner's settings of the pipeline and the caches, unless the machine is at a challenge that has its own. */
   setConfig: (c: ConfigPatch) => Promise<void>;
   restartEngine: () => void;
   setTheme: (t: Theme) => void;
@@ -160,6 +196,8 @@ export const engine = createEngine();
 
 /** Goes up when autoStep() begins and when something stops it, so that each call knows whether it is still wanted. */
 let walks = 0;
+/** Goes up with each check of a challenge. */
+let checks = 0;
 /** Goes up when another program comes to the editor. */
 let visits = 0;
 /** The automatic step that the machine is at, or the last one. It never rejects. */
@@ -180,9 +218,26 @@ let linkLeft = false;
 let loading: DocId | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
 
-/** Whether the machine holds the program in the editor. After an edit it does not, until the program is loaded again. */
-export const isLive = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'doc'>): boolean =>
-  !!s.sim && s.sim.state !== 'idle' && !!s.loaded && s.loaded.source === s.source && s.loaded.doc === s.doc;
+/** The settings that the learner has chosen, or the simulator's own, all of them; null until the simulator has said them. */
+let ownConfig: SimConfig | null = null;
+/**
+ * The settings of a challenge that the simulator was given; null if it has the learner's, and undefined if nobody knows. It
+ * changes when they are sent and not when the answer comes, so it says what holds for the next request.
+ */
+let givenConfig: SimConfig | null | undefined;
+
+/** The settings that a challenge brings for the machine; null if it leaves the learner's. */
+const timingOf = (loaded: Loaded | null): SimConfig | null => (loaded?.challenge && challengeOf(loaded.challenge.id)?.timing) || null;
+
+/** The title of the challenge in the machine if it has settings of its own: then nobody can change them. */
+export const settingsFrom = (s: Pick<Store, 'loaded'>): string | null => (timingOf(s.loaded) ? challengeOf(s.loaded!.challenge!.id)!.spec.title : null);
+
+/**
+ * Whether the machine holds the program in the editor, at the chosen test if it is for a challenge. After an edit it does
+ * not, until the program is loaded again.
+ */
+export const isLive = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'doc' | 'test'>): boolean =>
+  !!s.sim && s.sim.state !== 'idle' && !!s.loaded && s.loaded.source === s.source && s.loaded.doc === s.doc && (s.loaded.challenge?.test ?? s.test) === s.test;
 
 /** Whether the machine is not at the program in the editor but at another one. An edited program is still the same. */
 const isAway = (s: Pick<Store, 'sim' | 'loaded' | 'doc'>): boolean => !!s.sim && s.sim.state !== 'idle' && !!s.loaded && s.loaded.doc !== s.doc;
@@ -206,13 +261,14 @@ export const otherRun = (s: Pick<Store, 'sim' | 'loaded' | 'doc'>, data = false)
 };
 
 /** Where the run of a program has come to, if the machine holds it and it could still go on: an edit ends that. */
-export const runOf = (s: Pick<Store, 'sim' | 'loaded' | 'doc' | 'source' | 'stepping'>, id: DocId): string | null => {
+export const runOf = (s: Pick<Store, 'sim' | 'loaded' | 'doc' | 'source' | 'stepping' | 'test'>, id: DocId): string | null => {
   if (!s.sim || s.loaded?.doc !== id || !isUnderWay(s.sim) || s.loaded.source !== (id === s.doc ? s.source : sourceOf(id))) return null;
+  if (s.loaded.challenge && s.loaded.challenge.test !== (id === s.doc ? s.test : works.get(id)?.test ?? 0)) return null;
   return s.sim.state === 'running' || (s.stepping && s.sim.state === 'paused') ? 'running' : whereabouts(s.sim);
 };
 
 /** The program to show beside the editor, as a text and the addresses of its lines: the one in the machine if it is live, otherwise the last one without errors. */
-export const shownProgram = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'doc' | 'assembled' | 'assembledFor'>): { source: string; result: AssembleResult | null } =>
+export const shownProgram = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'doc' | 'test' | 'assembled' | 'assembledFor'>): { source: string; result: AssembleResult | null } =>
   isLive(s) ? s.loaded! : { source: s.assembledFor ?? '', result: s.assembled };
 
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
@@ -284,18 +340,58 @@ export const useStudio = create<Store>((set, get) => {
 
   const restoreConfig = async () => {
     const saved = safeGet(CONFIG_KEY);
-    if (!saved) return;
-    try { await engine.setConfig(JSON.parse(saved)); } catch (e) {
+    if (!saved && !ownConfig) return;
+    try {
+      const { config } = await engine.setConfig(saved ? JSON.parse(saved) : ownConfig);
+      if (config) ownConfig = config;
+    } catch (e) {
       if (e instanceof EngineError && e.kind !== 'refused') throw e;
       safeSet(CONFIG_KEY, ''); // not a configuration this simulator knows
     }
   };
 
+  /**
+   * Gives the simulator the settings for what the machine holds now: those of its challenge, or else the learner's. Called
+   * right after the answer that the program is there, so that they come before whatever is asked next, and no earlier run
+   * is timed again with them. They are never saved.
+   */
+  const giveConfig = async () => {
+    const config = timingOf(get().loaded), next = config ?? ownConfig;
+    if (givenConfig === config) return;
+    givenConfig = config;
+    if (!next) return;
+    try {
+      const s = await engine.setConfig(next);
+      set({ ...machineOf(s), changeTick: get().changeTick + 1 });
+    } catch (e) {
+      if (givenConfig === config) givenConfig = undefined; // otherwise others were given since
+      throw e;
+    }
+  };
+
+  /** Takes the program out of the machine. */
+  const emptyMachine = async () => {
+    const s = await engine.reset();
+    set({ loaded: null });
+    const given = giveConfig();
+    accept(s);
+    await given;
+  };
+
   /** Whenever the engine becomes ready: takes its state as it is, since one that restarted holds no program or breakpoints. */
   const sync = async (fresh: boolean) => {
     try {
-      if (fresh) await restoreConfig();
-      const s = await engine.state();
+      if (fresh) {
+        givenConfig = null; // at once: a program that was asked for meanwhile can arrive before the answer
+        await restoreConfig();
+      }
+      const own = givenConfig === null, s = await engine.state();
+      if (own && s.config) ownConfig = s.config;
+      if (givenConfig === undefined && !ownConfig) {
+        // A server that an earlier page has used: it can still have the settings of a challenge
+        try { ownConfig = JSON.parse(safeGet(CONFIG_KEY) || 'null'); } catch { /* not a configuration */ }
+        if (!ownConfig) { givenConfig = null; ownConfig = s.config ?? null; }
+      }
       set({ ...machineOf(s), prev: null, changeTick: get().changeTick + 1, loaded: s.state === 'idle' ? null : get().loaded });
       const { source, doc } = get();
       if (lostLink?.doc === doc && lostLink.source === source) { await get().openLink(lostLink.link); return; }
@@ -329,9 +425,7 @@ export const useStudio = create<Store>((set, get) => {
       if (get().doc !== doc) return false;
       if (r) return await loadProgram(r, get().source);
       if (isAway(get())) return false;
-      const s = await engine.reset();
-      set({ loaded: null });
-      accept(s);
+      await emptyMachine();
     } catch (e) { set({ busy: false }); tell(e); }
     return false;
   };
@@ -376,8 +470,8 @@ export const useStudio = create<Store>((set, get) => {
     const open = docs.open(), unsaved = docs.unsaved(), others = docs.list().filter((d) => !open.some((o) => o.id === d.id));
     const own = new Set([...open, ...others].filter((d) => !docs.isUnchanged(d.id)).map((d) => d.name.toLowerCase()));
     const listed = ({ id, name, changed, origin }: Doc): Listed => {
-      const as = docs.isUnchanged(id) && own.has(name.toLowerCase()) ? (origin.kind === 'example' ? ' · original' : ' · empty') : '';
-      return { id, name, label: name + as, changed, unsaved: unsaved.some((u) => u.id === id) };
+      const as = docs.isUnchanged(id) && own.has(name.toLowerCase()) ? AS_IT_CAME[origin.kind] : '';
+      return { id, name, label: name + (as ?? ''), changed, unsaved: unsaved.some((u) => u.id === id) };
     };
     return { open: open.map(listed), others: others.map(listed), unsaved };
   };
@@ -418,16 +512,12 @@ export const useStudio = create<Store>((set, get) => {
 
   /** After all programs were deleted: nothing of them stays in the page or in the machine. */
   const forgetAll = async () => {
-    works.clear();
     leaveLink();
-    set({ deleted: null });
+    set({ deleted: null, solved: {} });
     void bring();
+    works.clear(); // also what bring() has just put aside: a challenge is opened again under the same id
     if (!get().loaded) return;
-    try {
-      const s = await engine.reset();
-      set({ loaded: null });
-      accept(s);
-    } catch (e) { report(e); }
+    try { await emptyMachine(); } catch (e) { report(e); }
   };
 
   /** Shows what other browser tabs have made of the programs. One that nobody sees does so when it is looked at again. */
@@ -435,7 +525,7 @@ export const useStudio = create<Store>((set, get) => {
     if (document.visibilityState === 'hidden') return;
     if (docs.clearedElsewhere()) { void forgetAll(); return; }
     const { doc, source: before, loaded } = get(), taken = docs.catchUp().includes(doc);
-    set(lists());
+    set({ ...lists(), own: !docs.isUnchanged(doc), solved: docs.solved() });
     if (!taken) return;
     const { name, source, breakpoints } = newest();
     set({ fileName: name, source, breakpoints, loaded: loaded?.doc === doc ? { ...loaded, name } : loaded });
@@ -454,18 +544,19 @@ export const useStudio = create<Store>((set, get) => {
 
   /** Puts the program that is in front in the editor, as it was left. Resolves when it has been assembled, if it had to be. */
   const bring = async (): Promise<void> => {
-    const { id, name, source, breakpoints } = newest(), before = get();
+    const { id, name, source, breakpoints, origin } = newest(), before = get();
     if (id !== before.doc) {
       visits++;
       if (assembleTimer) clearTimeout(assembleTimer); // it is for the other one
-      const { assembled, assembledFor, problems, seed } = before;
-      works.set(before.doc, { assembled, assembledFor, problems, seed, answeredFor });
+      const { assembled, assembledFor, problems, seed, test, checked: said } = before;
+      works.set(before.doc, { assembled, assembledFor, problems, seed, test, checked: said, answeredFor });
       const { answeredFor: answered, ...work } = works.get(id) ?? NO_WORK;
       answeredFor = answered;
       set({ ...work, notice: before.notice?.offline ? before.notice : null });
     }
-    set({ doc: id, fileName: name, source, breakpoints, own: !docs.isUnchanged(id), ...lists() });
-    if (id !== before.doc) endOldRun();
+    const challenge = origin.kind === 'challenge' && challengeOf(origin.id) ? origin.id : null;
+    set({ doc: id, fileName: name, source, breakpoints, challenge, own: !docs.isUnchanged(id), ...lists() });
+    if (id !== before.doc || source !== before.source) endOldRun();
     if (source === answeredFor) { await syncBreakpoints(); return; }
     if (isStuckOn(source)) sayStuck();
     else await get().assemble();
@@ -477,15 +568,20 @@ export const useStudio = create<Store>((set, get) => {
    */
   const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
     lostLink = null;
-    const { seed, doc, fileName: name } = get();
+    const { seed, doc, fileName: name, challenge: id, test } = get(), challenge = id === null ? null : { id, test };
     loading = doc;
-    const s = await engine.load(r, seed).finally(() => { loading = null; });
-    const loaded: Loaded = { doc, name, source, result: r, seed }, before = get(), { sim: old } = before;
+    const s = await (challenge ? engine.loadTest(source, challengeOf(challenge.id)!.spec, test) : engine.load(r, seed)).finally(() => { loading = null; });
+    const loaded: Loaded = { doc, name, source, result: r, seed, challenge }, before = get(), { sim: old } = before;
     set({ loaded, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, consoleUnread: false });
+    const given = giveConfig();
     // One that had ended can be run again, but where one had been stopped is lost
-    const given = old && isUnderWay(old) && isAway(before) && before.loaded!.doc !== doc;
-    if (given) set({ notice: { kind: 'info', text: `The machine now holds ${name}. ${before.loaded!.name} was ${whereabouts(old)}.` } });
+    const givenUp = old && isUnderWay(old) && isAway(before) && before.loaded!.doc !== doc;
+    if (givenUp) set({ notice: { kind: 'info', text: `The machine now holds ${name}. ${before.loaded!.name} was ${whereabouts(old)}.` } });
     else if (doc === get().doc) set({ notice: null });
+    try { await given; } catch (e) {
+      if (get().loaded === loaded) set({ loaded: null }); // loaded again before it runs, with its settings
+      throw e;
+    }
     await syncBreakpoints();
     return get().loaded?.result === r && isLive(get()); // not the object: another browser tab may have changed its name
   };
@@ -494,6 +590,7 @@ export const useStudio = create<Store>((set, get) => {
     // As the page is made in advance: what the browser keeps comes with init()
     doc: '', fileName: isaOf().examples[0].file, source: isaOf().examples[0].source, own: false,
     open: [{ id: '', name: isaOf().examples[0].file, label: isaOf().examples[0].file, unsaved: false, changed: 0 }], others: [], unsaved: [], deleted: null,
+    challenge: null, test: 0, checked: null, solved: {},
     assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
@@ -501,6 +598,7 @@ export const useStudio = create<Store>((set, get) => {
 
     init: () => {
       docs = openDocuments();
+      set({ solved: docs.solved() });
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
       const speed = Number(safeGet(SPEED_KEY));
@@ -556,9 +654,52 @@ export const useStudio = create<Store>((set, get) => {
       void bring();
     },
 
+    openChallenge: (id) => {
+      if (docs.openChallenge(id) === null) return false;
+      leaveLink();
+      void bring();
+      return true;
+    },
+
+    setTest: (test) => {
+      const { challenge } = get();
+      if (challenge === null || test === get().test || !challengeOf(challenge)!.spec.test[test]) return;
+      set({ test });
+      endOldRun();
+    },
+
+    check: async () => {
+      const { challenge: id, source, checked } = get();
+      if (id === null || checked?.running) return;
+      const { spec } = challengeOf(id)!, since = docs.era(), run = ++checks, results: TestResult[] = [];
+      /** The program can be in the editor or not by now, and have another id. */
+      const say = (running: boolean) => {
+        const now: Checked = { run, source, results: [...results], running };
+        if (get().checked?.run === run) { set({ checked: now }); return; }
+        for (const work of works.values()) if (work.checked?.run === run) work.checked = now;
+      };
+      set({ checked: { run, source, results: [], running: true } });
+      try {
+        while (results.length < spec.test.length) {
+          const result = await engine.check(source, spec, results.length);
+          results.push(result);
+          say(true);
+          // No test can run, or each of the others would take as long as this one, which did not end
+          if (result.status === 'not-built' || (result.costs?.instructions ?? 0) > (spec.stop_after ?? STOP_AFTER)) break;
+        }
+      } catch (e) { report(e); }
+      say(false);
+      if (results.length < spec.test.length || results.some((r) => r.status !== 'passed')) return;
+      const measured = Math.max(spec.test.findIndex((t) => t.name === spec.goal?.[0]?.test), 0);
+      const kept = docs.solve(id, { version: spec.version, source, costs: results[measured].costs! }, since);
+      if (kept === null) return; // all work was deleted meanwhile, perhaps in another browser tab
+      set({ solved: docs.solved() });
+      if (kept !== 'saved') set({ notice: { kind: 'error', text: `“${spec.title}” is solved, but this browser ${kept === 'full' ? 'has no room left' : 'does not allow this page to store anything'}, so that is forgotten when you close this page.` } });
+    },
+
     duplicate: () => {
       const { fileName: name, source, breakpoints, doc } = get(), { isa, origin } = docs.get(doc)!;
-      docs.add({ name, source, breakpoints, isa, origin });
+      docs.add({ name, source, breakpoints, isa, origin: origin.kind === 'challenge' ? { kind: 'new' } : origin }); // a challenge has one draft
       leaveLink();
       void bring();
     },
@@ -600,7 +741,9 @@ export const useStudio = create<Store>((set, get) => {
         if (kept.saved === 'changed-elsewhere') twice = [names.get(kept.was)!, docs.get(kept.id)!.name, kept.was];
       }
       leaveLink();
+      set({ solved: docs.solved() });
       void bring(); // takes the notices of the program away that was there
+      if (deleted?.doc.origin.kind === 'challenge') works.delete(id); // it can be opened anew under the same id
       if (twice) sayTwo(...twice);
       if (deleted) set({ deleted: { ...deleted, front, before: get().deleted } });
       else if (own && name) set({ notice: { kind: 'info', text: `${name} was changed in another browser tab, so it is closed here and not deleted.` } });
@@ -608,9 +751,10 @@ export const useStudio = create<Store>((set, get) => {
     undoDelete: () => {
       const { deleted } = get();
       if (!deleted) return;
-      const { id } = docs.restore({ doc: deleted.doc, versions: deleted.versions });
-      set({ deleted: deleted.before });
-      if (!deleted.front) { set(lists()); return; }
+      const { id } = docs.restore(deleted);
+      set({ deleted: deleted.before, solved: docs.solved() });
+      // A challenge can be in the editor as it starts, and then this is its draft
+      if (!deleted.front && id !== get().doc) { set(lists()); return; }
       docs.show(id);
       void bring();
     },
@@ -785,11 +929,14 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     setConfig: async (c) => {
+      const from = settingsFrom(get());
+      if (from !== null) { set({ notice: { kind: 'info', text: `The pipeline and the caches are set by “${from}” while the machine holds its program.` } }); return; }
       const slow = setTimeout(() => set({ applying: true }), 300);
       try {
+        if (givenConfig !== null) void giveConfig().catch(() => {}); // the next answer says what is wrong
         const { message, ...s } = await engine.setConfig(c);
         accept(s);
-        if (s.config) safeSet(CONFIG_KEY, JSON.stringify(s.config));
+        if (s.config) { ownConfig = s.config; safeSet(CONFIG_KEY, JSON.stringify(s.config)); }
         if (message) set({ notice: { kind: 'info', text: message } });
       } catch (e) { report(e); }
       clearTimeout(slow);
