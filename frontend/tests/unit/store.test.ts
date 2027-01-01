@@ -3,32 +3,40 @@ import { isaOf } from '@/isa';
 import { EXAMPLES } from '@/isa/mips32/examples';
 import type { AssembleResult } from '@/lib/types';
 import { FakeEngine, machine } from './fake-engine';
+import { FakeStorage } from './fake-storage';
 
-const DRAFT = 'mips-studio.source.v1', REPLACED = 'mips-studio.replaced.v1', CONFIG = 'mips-studio.config.v1';
+/** Where earlier releases kept the program: the shortest way to have one when the app opens. */
+const DRAFT = 'mips-studio.source.v1',
+  DOC = 'opcodile.doc.v1.', CONFIG = 'mips-studio.config.v1';
 const THREE = 'first\nsecond\nthird';
 
-let storage: Map<string, string>;
+let storage: FakeStorage;
 
 /** The app as it opens: a store of its own, with what the browser kept and an address. */
-async function open({ draft, config, search = '', ready = true }: { draft?: unknown; config?: unknown; search?: string; ready?: boolean } = {}) {
+async function open({ draft, config, search = '', ready = true, session = new FakeStorage() }: { draft?: unknown; config?: unknown; search?: string; ready?: boolean; session?: FakeStorage } = {}) {
   vi.resetModules();
   const engine = new FakeEngine();
   vi.doMock('@/lib/engine', async () => ({ ...await vi.importActual<object>('@/lib/engine/types'), createEngine: () => engine }));
-  if (draft !== undefined) storage.set(DRAFT, typeof draft === 'string' ? draft : JSON.stringify(draft));
-  if (config !== undefined) storage.set(CONFIG, JSON.stringify(config));
-  vi.stubGlobal('window', { location: { search } });
+  if (draft !== undefined) storage.setItem(DRAFT, typeof draft === 'string' ? draft : JSON.stringify(draft));
+  if (config !== undefined) storage.setItem(CONFIG, JSON.stringify(config));
+  const location = { pathname: '/', search };
+  vi.stubGlobal('sessionStorage', session);
+  vi.stubGlobal('window', { location, history: { replaceState: (_: unknown, __: string, url: string) => { location.search = new URL(url, 'http://app').search; } } });
   const { useStudio, ...rest } = await import('@/lib/store');
   const { EngineError } = await import('@/lib/engine');
   const app = () => useStudio.getState();
   app().init();
   if (ready) engine.status({ phase: 'ready', fresh: true });
   await settled();
-  return { ...rest, app, engine, EngineError };
+  return { ...rest, app, engine, EngineError, session, location };
 }
 
 /** The app with this program in the editor. */
 const openWith = (source: string, breakpoints: number[] = []) =>
   open({ draft: { fileName: 'test.s', source, exampleId: null, breakpoints } });
+
+/** A program as the browser keeps it. */
+const stored = (id: string) => JSON.parse(storage.getItem(DOC + id)!);
 
 /** Everything that waits for an answer has had it. */
 const settled = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
@@ -41,8 +49,8 @@ function later<T>() {
 }
 
 beforeEach(() => {
-  storage = new Map();
-  vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); } });
+  storage = new FakeStorage();
+  vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('document', { documentElement: { dataset: {} } });
   vi.useRealTimers();
 });
@@ -50,7 +58,7 @@ beforeEach(() => {
 describe('opening the app', () => {
   it('starts with the first example, assembled and not loaded', async () => {
     const { app, engine } = await open();
-    expect(app()).toMatchObject({ exampleId: EXAMPLES[0].id, source: EXAMPLES[0].source, assembledFor: EXAMPLES[0].source, loaded: null });
+    expect(app()).toMatchObject({ fileName: EXAMPLES[0].file, own: false, source: EXAMPLES[0].source, assembledFor: EXAMPLES[0].source, loaded: null });
     expect(engine.load).not.toHaveBeenCalled();
   });
 
@@ -62,12 +70,12 @@ describe('opening the app', () => {
 
   it('ignores a draft it cannot read', async () => {
     const { app } = await open({ draft: '{"source": ' });
-    expect(app().exampleId).toBe(EXAMPLES[0].id);
+    expect(app().fileName).toBe(EXAMPLES[0].file);
   });
 
   it('works in a browser that refuses storage', async () => {
     const refuse = () => { throw new Error('denied'); };
-    vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse });
+    vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse, removeItem: refuse, key: refuse, get length() { return refuse(); } });
     const { app } = await open();
     app().setTheme('dark');
     expect(app()).toMatchObject({ theme: 'dark', source: EXAMPLES[0].source });
@@ -81,7 +89,7 @@ describe('opening the app', () => {
     second.engine.setConfig.mockRejectedValueOnce(new second.EngineError('refused', 'forwarding must be true or false'));
     second.engine.status({ phase: 'ready', fresh: true });
     await settled();
-    expect(storage.get(CONFIG)).toBe('');
+    expect(storage.getItem(CONFIG)).toBe('');
     expect(second.app().notice).toBeNull();
   });
 });
@@ -93,7 +101,7 @@ describe('editing', () => {
     vi.useFakeTimers();
     app().setSource('first\nsec');
     app().setSource(THREE);
-    expect(JSON.parse(storage.get(DRAFT)!).source).toBe(THREE);
+    expect(stored(app().doc).source).toBe(THREE);
     expect(engine.assemble).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1000);
     expect(engine.assemble.mock.calls).toEqual([[THREE]]);
@@ -123,8 +131,7 @@ describe('editing', () => {
   it('starts a new program without breakpoints', async () => {
     const { app } = await openWith(THREE, [2]);
     app().newFile();
-    expect(app()).toMatchObject({ fileName: 'untitled.s', exampleId: null, breakpoints: [], loaded: null });
-    expect(JSON.parse(storage.get(DRAFT)!)).toMatchObject({ fileName: 'untitled.s', breakpoints: [] });
+    expect(app()).toMatchObject({ fileName: 'untitled.s', own: false, breakpoints: [], loaded: null });
   });
 
   it('opens an example loaded, with its breakpoints', async () => {
@@ -136,90 +143,232 @@ describe('editing', () => {
     expect(engine.setBreakpoints.mock.lastCall?.[0]).toHaveLength(example.breakpoints.length);
   });
 
-  it('gives an example that is opened again a new list of breakpoints, which makes the editor draw the marks', async () => {
-    const { app } = await openWith(THREE);
-    const example = EXAMPLES.find((e) => e.breakpoints.length > 0)!;
-    app().openExample(example.id);
-    const { breakpoints } = app();
-    app().setSource(`${example.source}\n# more`, [...breakpoints]);
-    app().openExample(example.id);
-    expect(app().breakpoints).toEqual(breakpoints);
-    expect(app().breakpoints).not.toBe(breakpoints);
-  });
 });
 
-describe('a program of the user that another one replaces', () => {
-  const mine = { fileName: 'test.s', source: THREE, exampleId: null, breakpoints: [2] };
-  const kept = () => JSON.parse(storage.get(REPLACED) || 'null');
+describe('several programs', () => {
+  const names = (list: { name: string }[]) => list.map((p) => p.name);
 
-  it('comes back with its name and breakpoints, after an example and after an empty program', async () => {
-    const { app, isLive } = await openWith(THREE, [2]);
-    for (const replace of [() => app().openExample(EXAMPLES[1].id), () => app().newFile()]) {
-      replace();
-      await settled();
-      expect(app().replaced).toEqual(mine);
-      expect(app().source).not.toBe(THREE);
-      app().undoReplace();
-      await settled();
-      expect(app()).toMatchObject({ ...mine, replaced: null, assembledFor: THREE });
-      expect(isLive(app())).toBe(false);
-      expect(JSON.parse(storage.get(DRAFT)!)).toEqual(mine);
-      expect(kept()).toBeNull();
-    }
-  });
-
-  it('is kept while examples are only looked at, and gives way to a newer one', async () => {
-    const { app } = await openWith(THREE, [2]);
+  it('stay apart: an example or a new one leaves the others alone', async () => {
+    const { app } = await openWith(THREE, [2]), mine = app().doc;
     app().openExample(EXAMPLES[1].id);
-    app().openExample(EXAMPLES[2].id);
+    app().setSource('changed');
     app().newFile();
-    expect(app().replaced).toEqual(mine);
+    app().setSource('new');
     app().openExample(EXAMPLES[1].id);
-    app().setSource('first');
+    expect(app()).toMatchObject({ source: EXAMPLES[1].source, own: false });
+    app().setSource(`${EXAMPLES[1].source}#`);
+    expect(app()).toMatchObject({ own: true, fileName: EXAMPLES[1].file.replace('.s', '-2.s') });
     app().openExample(EXAMPLES[2].id);
-    expect(app().replaced).toMatchObject({ fileName: EXAMPLES[1].file, source: 'first', exampleId: EXAMPLES[1].id });
+    app().setSource('text');
+    expect(app()).toMatchObject({ own: true, fileName: EXAMPLES[2].file });
+    expect(names(app().open)).toEqual(['test.s', EXAMPLES[1].file, 'untitled.s', EXAMPLES[1].file.replace('.s', '-2.s'), EXAMPLES[2].file]);
+    app().show(mine);
+    expect(app()).toMatchObject({ doc: mine, fileName: 'test.s', source: THREE, breakpoints: [2], own: true });
+    expect(storage.entries.size).toBeGreaterThan(3);
+    expect(stored(mine)).toMatchObject({ name: 'test.s', source: THREE, breakpoints: [2] });
   });
 
-  it('changes places with a program written since', async () => {
-    const { app } = await openWith(THREE, [2]);
-    app().newFile();
-    app().setSource('first');
-    app().undoReplace();
-    expect(app()).toMatchObject({ ...mine, replaced: { fileName: 'untitled.s', source: 'first' } });
-    app().undoReplace();
-    expect(app()).toMatchObject({ source: 'first', replaced: mine });
-  });
-
-  it('is still there after the page is opened again, until it is let go', async () => {
+  it('are still there when the page is opened again, in this browser tab and in another one', async () => {
     const first = await openWith(THREE, [2]);
-    first.app().openExample(EXAMPLES[1].id);
-    const second = await open();
-    expect(second.app()).toMatchObject({ exampleId: EXAMPLES[1].id, replaced: mine });
-    second.app().forgetReplaced();
-    expect((await open()).app().replaced).toBeNull();
-  });
-
-  it('is kept when a link opens an example, and is no longer replaced without the link', async () => {
-    const linked = await open({ draft: mine, search: `?example=${EXAMPLES[1].id}` });
-    expect(linked.app()).toMatchObject({ exampleId: EXAMPLES[1].id, replaced: mine });
-    expect((await open()).app()).toMatchObject({ ...mine, replaced: null });
-  });
-
-  it('is not an unchanged example, an empty program or nothing at all', async () => {
-    const { app } = await open();
-    app().openExample(EXAMPLES[1].id);
-    app().newFile();
-    app().openExample(EXAMPLES[2].id);
-    app().setSource(' \n');
-    app().newFile();
-    expect(app().replaced).toBeNull();
-  });
-
-  it('does not stop the app when what was kept cannot be read', async () => {
-    for (const damaged of ['{"source": ', '5', '{"fileName": "test.s"}', 'null']) {
-      storage.set(REPLACED, damaged);
-      expect((await open()).app()).toMatchObject({ replaced: null, exampleId: EXAMPLES[0].id });
+    first.app().newFile();
+    first.app().setSource('second');
+    for (const session of [first.session, new FakeStorage()]) {
+      const { app } = await open({ session });
+      expect(app()).toMatchObject({ source: 'second', fileName: 'untitled.s', own: true });
+      expect(names(app().open)).toEqual(['test.s', 'untitled.s']);
     }
+  });
+
+  it('keep what the assembler made of them, and their seed', async () => {
+    const { app, engine } = await openWith(THREE), mine = app().doc, { assembled } = app();
+    app().setSeed(7);
+    app().newFile();
+    app().setSource('bad\nbad');
+    await app().assemble();
+    const broken = app().doc;
+    expect(app()).toMatchObject({ seed: null, assembled: null });
+    engine.assemble.mockClear();
+    app().show(mine);
+    expect(app()).toMatchObject({ seed: 7, assembled, assembledFor: THREE, problems: [] });
+    app().show(broken);
+    expect(app().problems).toHaveLength(2);
+    await settled();
+    expect(engine.assemble).not.toHaveBeenCalled();
+  });
+
+  it('assembles one that was edited just before another came to the front', async () => {
+    const { app } = await openWith('first'), mine = app().doc;
+    app().setSource(THREE);
+    app().openExample(EXAMPLES[1].id);
+    await settled();
+    app().show(mine);
+    await settled();
+    expect(app()).toMatchObject({ assembledFor: THREE, problems: [] });
+  });
+
+  it('finds the machine as it was when its program comes back', async () => {
+    const { app, engine, isLive, otherRun } = await openWith(THREE), mine = app().doc;
+    await app().run();
+    engine.report({ steps: 1 });
+    app().openExample(EXAMPLES[1].id);
+    await settled();
+    expect(app().sim?.state).toBe('paused');
+    app().show(mine);
+    expect(isLive(app())).toBe(true);
+    expect(otherRun(app())).toBeNull();
+    await app().step();
+    expect(engine.load).toHaveBeenCalledTimes(1);
+    expect(app().sim?.steps).toBe(2);
+  });
+
+  it('does not stop or restart the one that is opened again', async () => {
+    const { app, engine, isLive } = await open();
+    await app().run();
+    app().openExample(EXAMPLES[0].id);
+    await settled();
+    expect(engine.pause).not.toHaveBeenCalled();
+    expect(engine.load).toHaveBeenCalledTimes(1);
+    expect(isLive(app())).toBe(true);
+    engine.report({ state: 'paused' });
+    const walk = app().autoStep();
+    await settled();
+    app().openExample(EXAMPLES[0].id);
+    expect(app().stepping).toBe(true);
+    await app().pause();
+    await walk;
+  });
+
+  it('takes a notice away with its program, but not one about the simulator', async () => {
+    const { app, engine } = await openWith('bad');
+    await app().run();
+    expect(app().notice?.text).toMatch(/^Fix the error/);
+    app().newFile();
+    expect(app().notice).toBeNull();
+    engine.status({ phase: 'offline', message: 'Cannot reach the simulator' });
+    app().openExample(EXAMPLES[1].id);
+    expect(app().notice).toMatchObject({ offline: true });
+  });
+
+  it('closes one without losing it, and always has one in front', async () => {
+    const { app } = await openWith(THREE), mine = app().doc;
+    app().close();
+    expect(app()).toMatchObject({ fileName: 'untitled.s', own: false });
+    expect(names(app().others)).toEqual(['test.s']);
+    app().show(mine);
+    expect(app().source).toBe(THREE);
+    expect(app().others).toEqual([]);
+  });
+
+  it('deletes one, and brings it back', async () => {
+    const { app } = await openWith(THREE, [2]), mine = app().doc;
+    app().remove();
+    expect(app()).toMatchObject({ fileName: 'untitled.s', others: [], deleted: { doc: { name: 'test.s' } } });
+    expect(storage.getItem(DOC + mine)).toBeNull();
+    app().undoDelete();
+    await settled();
+    expect(app()).toMatchObject({ doc: mine, source: THREE, breakpoints: [2], deleted: null, assembledFor: THREE });
+    app().remove();
+    app().forgetDeleted();
+    app().undoDelete();
+    expect(app()).toMatchObject({ deleted: null, others: [] });
+  });
+
+  it('deletes everything, also what the machine has', async () => {
+    const { app, engine, isStuckOn } = await openWith(THREE);
+    await app().step();
+    engine.report({ output: 'secret' });
+    app().newFile();
+    app().setSource('more');
+    await app().removeAll();
+    await settled();
+    expect(app()).toMatchObject({ fileName: 'untitled.s', own: false, others: [], loaded: null, sim: { state: 'idle', output: '' } });
+    expect(app().open).toHaveLength(1);
+    expect([...storage.entries.values()].join()).not.toMatch(/third|more/);
+    expect(isStuckOn(THREE)).toBe(false);
+  });
+
+  it('says so when a program is not saved, and saves it when there is room', async () => {
+    const { app } = await openWith(THREE), big = 'x'.repeat(500);
+    expect(app().unsaved).toEqual([]);
+    storage.room = storage.used + 100;
+    app().setSource(big);
+    expect(app().unsaved).toEqual([{ id: app().doc, name: 'test.s', why: 'full' }]);
+    expect(app().open.at(-1)).toMatchObject({ name: 'test.s', unsaved: true });
+    const waiting = app().doc;
+    storage.room = Infinity;
+    app().newFile();
+    app().setSource('small');
+    app().remove();
+    expect(app().unsaved).toEqual([]);
+    expect(stored(waiting).source).toBe(big);
+  });
+
+  it('keeps both texts when another browser tab has changed the program too', async () => {
+    const first = await openWith(THREE), second = await open(), id = second.app().doc;
+    expect(first.app().doc).toBe(id);
+    await second.app().step();
+    first.app().setSource('theirs');
+    second.app().setSource('mine');
+    const { app, takeFormerId } = second;
+    expect(app()).toMatchObject({ source: 'mine', fileName: 'test-2.s', loaded: { doc: app().doc, name: 'test-2.s' }, notice: { kind: 'info', text: expect.stringContaining('Your text is now test-2.s') } });
+    expect(app().doc).not.toBe(id);
+    expect(takeFormerId(app().doc)).toBe(id); // the editor keeps Undo
+    expect(takeFormerId(app().doc)).toBeUndefined();
+    expect(names(app().open)).toContain('test.s');
+    app().show(id);
+    expect(app().source).toBe('theirs');
+    app().toggleBreakpoint(1);
+    first.app().toggleBreakpoint(1);
+    expect(first.app()).toMatchObject({ source: 'theirs', fileName: 'test-3.s', breakpoints: [1] });
+  });
+
+  it('only closes one that another browser tab has changed since', async () => {
+    const first = await openWith(THREE), { app } = await open();
+    first.app().setSource('theirs');
+    app().remove();
+    expect(app()).toMatchObject({ deleted: null, others: [{ name: 'test.s' }], notice: { text: expect.stringContaining('not deleted') } });
+  });
+
+  it('passes over one that another browser tab has deleted', async () => {
+    const first = await openWith(THREE), mine = first.app().doc;
+    first.app().newFile();
+    first.app().setSource('second');
+    const { app } = await open(); // it has not looked at the first one yet
+    first.app().show(mine);
+    first.app().remove();
+    app().show(mine);
+    expect(app()).toMatchObject({ source: 'second', open: [{ name: 'untitled.s' }] });
+    app().close();
+    expect(app()).toMatchObject({ fileName: 'untitled.s', own: false });
+  });
+
+  it('lists what other browser tabs have written when it is asked to', async () => {
+    const first = await openWith(THREE), { app } = await open();
+    first.app().newFile();
+    first.app().setSource('second');
+    expect(app().others).toEqual([]);
+    app().refresh();
+    expect(names(app().others)).toEqual(['untitled.s']);
+  });
+
+  it('leaves alone one that the simulator was stopped on', async () => {
+    const { app, engine, EngineError, isStuckOn } = await openWith('first'), good = app().doc;
+    app().newFile();
+    engine.assemble.mockRejectedValueOnce(Object.assign(new EngineError('stopped', 'Stopped'), { begun: true }));
+    app().setSource(THREE);
+    await app().assemble();
+    const stuck = app().doc;
+    app().show(good);
+    app().setSource('second');
+    await app().assemble(); // an answer for another text says nothing about it
+    vi.useFakeTimers();
+    app().setSource('third');
+    engine.assemble.mockClear();
+    app().show(stuck);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(engine.assemble).not.toHaveBeenCalled();
+    expect(app().notice).toMatchObject({ text: expect.stringContaining('has not tried again') });
+    expect(isStuckOn(THREE)).toBe(true);
   });
 });
 
@@ -363,7 +512,7 @@ describe('stepping automatically', () => {
     app().pause();
     vi.useRealTimers();
     expect((await open()).app().speed).toBe(10);
-    storage.set('mips-studio.speed.v1', '1000');
+    storage.setItem('mips-studio.speed.v1', '1000');
     expect((await open()).app().speed).toBe(1);
   });
 
@@ -623,12 +772,12 @@ describe('changing the program during a run', () => {
     expect(shownProgram(app())).toEqual({ source: THREE, result: app().assembled });
   });
 
-  it('does not take the same text, opened again, for the program that ran', async () => {
-    const { app, engine, isLive } = await open();
+  it('does not take another program with the same text for the one that ran', async () => {
+    const { app, isLive } = await openWith(THREE);
     await app().step();
-    engine.load.mockReturnValueOnce(new Promise(() => {})); // it is not loaded yet
-    app().openExample(EXAMPLES[0].id);
-    await settled();
+    app().newFile();
+    app().setSource(THREE);
+    await app().assemble();
     expect(app().loaded?.source).toBe(app().source);
     expect(isLive(app())).toBe(false);
   });
@@ -713,14 +862,14 @@ describe('breakpoints', () => {
     app().toggleBreakpoint(3);
     await settled();
     expect(engine.setBreakpoints).toHaveBeenLastCalledWith([0x00400004]);
-    expect(JSON.parse(storage.get(DRAFT)!).breakpoints).toEqual([2]);
+    expect(stored(app().doc).breakpoints).toEqual([2]);
   });
 
   it('move with their lines, and stop there', async () => {
     const { app, engine } = await openWith(THREE, [2]);
     app().setSource(`\n${THREE}`, [3]);
     expect(app().breakpoints).toEqual([3]);
-    expect(JSON.parse(storage.get(DRAFT)!).breakpoints).toEqual([3]);
+    expect(stored(app().doc).breakpoints).toEqual([3]);
     await app().run();
     expect(engine.setBreakpoints).toHaveBeenLastCalledWith([0x00400004]);
   });
@@ -738,7 +887,7 @@ describe('the configuration', () => {
     const { app, engine } = await openWith(THREE);
     engine.setConfig.mockResolvedValueOnce({ ...machine({ config: { forwarding: false } as never }), message: 'Timed from here on.' });
     await app().setConfig({ forwarding: false });
-    expect(JSON.parse(storage.get(CONFIG)!)).toEqual({ forwarding: false });
+    expect(JSON.parse(storage.getItem(CONFIG)!)).toEqual({ forwarding: false });
     expect(app()).toMatchObject({ applying: false, notice: { kind: 'info', text: 'Timed from here on.' }, sim: { config: { forwarding: false } } });
     expect(app().sim).not.toHaveProperty('message');
   });
@@ -749,7 +898,7 @@ describe('the configuration', () => {
     engine.setConfig.mockResolvedValueOnce(machine({ config: { l1d } as never }));
     await app().setConfig({ l1d: { miss_penalty: 20 } });
     expect(engine.setConfig).toHaveBeenLastCalledWith({ l1d: { miss_penalty: 20 } });
-    expect(JSON.parse(storage.get(CONFIG)!)).toEqual({ l1d });
+    expect(JSON.parse(storage.getItem(CONFIG)!)).toEqual({ l1d });
   });
 
   it('stays as it was when the simulator refuses a value', async () => {
@@ -759,7 +908,7 @@ describe('the configuration', () => {
     engine.setConfig.mockRejectedValueOnce(new EngineError('refused', 'between 1 and 100'));
     await app().setConfig({ ex_cycles: { multiply: 0 } });
     expect(app()).toMatchObject({ notice: { kind: 'error', text: 'between 1 and 100' }, sim: { config: { ex_cycles: { multiply: 4, divide: 10 } } } });
-    expect(JSON.parse(storage.get(CONFIG)!)).toEqual({ ex_cycles: { multiply: 4, divide: 10 } });
+    expect(JSON.parse(storage.getItem(CONFIG)!)).toEqual({ ex_cycles: { multiply: 4, divide: 10 } });
   });
 
   it('says that it is being applied only when that takes long', async () => {
@@ -833,10 +982,31 @@ describe('when the simulator goes away', () => {
 describe('links', () => {
   const example = EXAMPLES[1];
 
+  it('show their example alone, and the other programs are where they were without the link', async () => {
+    const mine = { fileName: 'test.s', source: THREE, exampleId: null, breakpoints: [2] };
+    const linked = await open({ draft: mine, search: `?example=${example.id}&step=2&theme=dark` });
+    expect(linked.app()).toMatchObject({ fileName: example.file, open: [{ name: example.file }], others: [{ name: 'test.s' }] });
+    await linked.app().step();
+    expect(linked.location.search).toContain('step=2'); // opened again, it goes to the same step
+    expect((await open()).app()).toMatchObject({ fileName: 'test.s', source: THREE, breakpoints: [2] });
+  });
+
+  it('leave the address when the learner goes on to something else, which is there when the page is opened again', async () => {
+    const ways: ((app: Awaited<ReturnType<typeof open>>['app']) => void)[] = [(app) => app().setSource('mine'), (app) => app().newFile(), (app) => app().openExample(EXAMPLES[2].id), (app) => app().close()];
+    for (const go of ways) {
+      const { app, location, session } = await open({ search: `?example=${example.id}&step=2&input=5&tab=stack&theme=dark` });
+      go(app);
+      expect(location.search, String(go)).toBe('?theme=dark');
+      const { source } = app();
+      expect((await open({ session, search: location.search })).app().source, String(go)).toBe(source);
+      storage.clear();
+    }
+  });
+
   it('open an example at a step, on a tab', async () => {
     const { app, engine } = await open({ search: `?example=${example.id}&step=5&tab=stack` });
     expect(engine.step).toHaveBeenCalledWith(5);
-    expect(app()).toMatchObject({ exampleId: example.id, loaded: { source: example.source }, inspector: 'stack', sim: { steps: 5 } });
+    expect(app()).toMatchObject({ fileName: example.file, loaded: { source: example.source }, inspector: 'stack', sim: { steps: 5 } });
   });
 
   it('answer the program\'s questions on the way', async () => {
@@ -897,7 +1067,7 @@ describe('links', () => {
     expect(odd.engine.step).not.toHaveBeenCalled();
     expect(odd.app()).toMatchObject({ inspector: 'registers', sim: { state: 'loaded' } });
     const unknown = await open({ search: '?example=nothing' });
-    expect(unknown.app()).toMatchObject({ exampleId: EXAMPLES[0].id, loaded: null });
+    expect(unknown.app()).toMatchObject({ fileName: EXAMPLES[0].file, loaded: null });
   });
 });
 
@@ -1034,27 +1204,22 @@ describe('another program in the editor than in the machine', () => {
     expect(app().notice).toBeNull();
   });
 
-  it('loads an example at once after a run of the same text, or one that has not begun', async () => {
+  it('makes room for an example at once if its run has not begun', async () => {
     const { app, engine, isLive } = await open();
-    await app().step();
-    app().openExample(EXAMPLES[0].id);
-    await settled();
-    expect(isLive(app())).toBe(true);
-    app().openExample(EXAMPLES[1].id);
-    await settled();
-    expect(isLive(app())).toBe(true);
+    for (const example of EXAMPLES.slice(0, 3)) {
+      app().openExample(example.id);
+      await settled();
+      expect(isLive(app())).toBe(true);
+    }
     expect(engine.load).toHaveBeenCalledTimes(3);
   });
 
   it('runs an example that is run as soon as it is opened', async () => {
     const { app, engine, isLive } = await open();
-    const slow = later<AssembleResult>(), { assembled } = app();
-    engine.assemble.mockReturnValueOnce(slow.promise);
-    app().openExample(EXAMPLES[0].id); // the lines are known already, so Run does not wait for them
     const loads = later<ReturnType<typeof machine>>();
     engine.load.mockReturnValueOnce(loads.promise);
+    app().openExample(EXAMPLES[0].id); // it has been assembled already, so Run does not wait for that
     const run = app().run();
-    slow.resolve(assembled!);
     await settled();
     loads.resolve(machine({ state: 'loaded' }));
     await run;

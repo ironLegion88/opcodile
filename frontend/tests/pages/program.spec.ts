@@ -1,27 +1,139 @@
-import { expect, open, test } from './test';
+import { expect, kept, open, programs, test, write } from './test';
 
-test('a program that an example has replaced comes back with Undo', async ({ page }) => {
+const MINE = '.text\nmain:\n  addiu $t0, $zero, 42\n';
+
+test('an example leaves the program alone, which is as it was when it comes back', async ({ page }) => {
   await open(page, '/');
-  await page.evaluate(() => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'mine.s', source: '.text\nmain:\n  addiu $t0, $zero, 42\n', exampleId: null, breakpoints: [] })));
+  await write(page, 'mine.s', MINE);
   await open(page, '/');
-  const menu = page.getByLabel('Open an example program'), notice = page.getByRole('main').getByRole('alert');
-  await expect(notice).toHaveCount(0);
-  await menu.selectOption('bubble');
-  await expect(notice).toHaveText(/^Your program mine\.s was replaced\./);
-  await expect(page.locator('header [role=status]')).toHaveText(/^Loaded/);
+  const list = programs(page), text = page.locator('.monaco-editor .view-lines'), status = page.locator('header [role=status]');
+  await expect(list.locator('option:checked')).toHaveText('mine.s');
+  await text.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('# end');
+  await page.keyboard.press('F10');
+  await expect(status).toHaveText(/^Paused at .* step 1$|^Finished/);
+  const before = (await status.textContent())!;
+  await list.selectOption('bubble');
+  await expect(text).toContainText('# bubble_sort.s');
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+  await list.selectOption({ label: 'mine.s' });
+  await expect(text).toContainText('# end');
+  await expect(status).toHaveText(before);
+  await page.locator('.monaco-editor textarea').first().focus();
+  await page.keyboard.press('Control+z');
+  await expect(text).not.toContainText('# end');
+  await expect(text).toContainText('42');
+
+  await list.selectOption('bubble');
   await page.reload();
-  await expect(menu).toHaveValue('bubble');
-  await notice.getByRole('button', { name: 'Undo' }).press('Enter');
-  await expect(notice).toHaveCount(0);
-  await expect(menu.locator('option:checked')).toHaveText('mine.s');
+  await expect(list.locator('option:checked')).toHaveText('bubble_sort.s');
+  await expect(list.locator('optgroup[label=Open] option')).toHaveText(['factorial.s', 'mine.s', 'bubble_sort.s']);
+});
+
+test('the list of programs opens at a key and changes nothing by itself', async ({ page }) => {
+  await open(page, '/');
+  const list = programs(page), name = await list.locator('option:checked').textContent();
+  await list.focus();
+  for (const key of ['ArrowDown', 'b']) {
+    await page.keyboard.press(key);
+    await expect.poll(() => list.evaluate((el) => el.matches(':open'))).toBe(true);
+    await expect(list.locator('option:checked')).toHaveText(name!);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => list.evaluate((el) => el.matches(':open'))).toBe(false);
+  }
+  await expect(list.locator('optgroup[label=Open] option')).toHaveCount(1);
+});
+
+test('the program menu works from the keyboard: download, close, delete and take it back', async ({ page }) => {
+  await open(page, '/');
+  await write(page, 'mine.s', MINE);
+  await open(page, '/');
+  const button = page.getByRole('button', { name: 'Program menu' }), item = (name: string | RegExp) => page.getByRole('menuitem', { name }), chosen = programs(page).locator('option:checked');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(item('Download mine.s')).toBeFocused();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  expect(file.suggestedFilename()).toBe('mine.s');
+  await expect(button).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(item('Download mine.s')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(item(/^Delete my work/)).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(item('Delete mine.s')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  await button.click();
+  await item('Delete mine.s').click();
+  await expect(chosen).not.toHaveText('mine.s');
+  await expect(programs(page).getByText('mine.s')).toHaveCount(0);
+  await page.getByRole('main').getByRole('alert').filter({ hasText: 'mine.s was deleted.' }).getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(chosen).toHaveText('mine.s');
   await expect(page.locator('.view-lines')).toContainText('42');
   await expect(page.locator('#content')).toBeFocused();
+
+  await button.click();
+  await item('Close mine.s').click();
+  await expect(programs(page).locator('optgroup[label="My programs"] option')).toHaveText(['mine.s']);
+  await button.click();
+  await expect(item(/^Delete factorial/)).toHaveAttribute('aria-disabled', 'true'); // an example
+});
+
+test('all work can be deleted from a shared computer, after a question', async ({ page }) => {
+  await open(page, '/');
+  await write(page, 'mine.s', MINE);
+  await open(page, '/');
+  const button = page.getByRole('button', { name: 'Program menu' }), dialog = page.getByRole('dialog', { name: 'Delete your work from this browser?' });
+  const ask = async () => { await button.click(); await page.getByRole('menuitem', { name: /^Delete my work/ }).click(); };
+  await ask();
+  await expect(dialog.getByRole('button', { name: 'Keep my work' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(button).toBeFocused();
+  expect((await kept(page))?.source).toBe(MINE);
+  await ask();
+  await dialog.getByRole('button', { name: 'Delete everything' }).click();
+  await expect(programs(page).locator('option:checked')).toHaveText('untitled.s');
+  expect(await page.evaluate(() => Object.values(localStorage).join())).not.toContain('addiu $t0, $zero, 42');
+  await page.reload();
+  await expect(programs(page).getByText('mine.s')).toHaveCount(0);
+});
+
+test('the page says that a program is not saved when the browser has no room', async ({ page }) => {
+  await open(page, '/');
+  await write(page, 'mine.s', MINE);
+  await open(page, '/');
+  await page.evaluate(() => {
+    for (let size = 1 << 20; size; size >>= 1) for (let i = 0; ; i++) {
+      try { localStorage.setItem(`filler-${size}-${i}`, 'x'.repeat(size)); } catch { break; }
+    }
+  });
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('# a line for which there is no room');
+  const notice = page.getByRole('main').getByRole('alert').filter({ hasText: 'This browser has no room left, so mine.s is not saved.' });
+  await expect(notice).toBeVisible();
+  await expect(programs(page).locator('option:checked')).toHaveText('mine.s · not saved');
+  const [file] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'Download' }).click()]);
+  expect(file.suggestedFilename()).toBe('mine.s');
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('filler')) localStorage.removeItem(key); });
+  await page.keyboard.press('Escape');
+  await page.locator('.monaco-editor textarea').first().focus();
+  await page.keyboard.type('.');
+  await expect(notice).toHaveCount(0);
+  expect((await kept(page))?.source).toContain('no room.');
 });
 
 test('the console says how much of a long output it no longer keeps', async ({ page }) => {
   await open(page, '/');
   const source = '.data\nrow: .asciiz "0123456789abcdefghijklmnopqrstuvwxyz\\n"\n.text\nmain: li $s0, 3000\nloop: la $a0, row\n li $v0, 4\n syscall\n addi $s0, $s0, -1\n bnez $s0, loop\n';
-  await page.evaluate((text) => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'long.s', source: text, exampleId: null, breakpoints: [] })), source);
+  await write(page, 'long.s', source);
   await open(page, '/');
   await page.keyboard.press('F5');
   await expect(page.locator('header [role=status]')).toHaveText(/^Finished/, { timeout: 30_000 });
@@ -33,7 +145,7 @@ test('the console says how much of a long output it no longer keeps', async ({ p
 
 test('Convert starts with the program of the editor, also when it is opened first', async ({ page }) => {
   await open(page, '/');
-  await page.evaluate(() => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'mine.s', source: '.text\nmain:\n  addiu $t0, $zero, 42\n', exampleId: null, breakpoints: [] })));
+  await write(page, 'mine.s', MINE);
   await open(page, '/convert');
   const text = page.getByRole('textbox', { name: 'Assembly source' });
   await expect(text).toHaveValue(/\$zero, 42/);
@@ -61,7 +173,7 @@ test('the editor is as it was left after a visit to another page', async ({ page
   await page.setViewportSize({ width: 1440, height: 600 });
   await open(page, '/?example=factorial');
   const text = page.locator('.monaco-editor .view-lines'), input = page.locator('.monaco-editor textarea').first();
-  const source = () => page.evaluate(() => JSON.parse(localStorage.getItem('mips-studio.source.v1')!).source as string);
+  const source = async () => (await kept(page))?.source;
   const visit = async () => {
     await page.getByRole('navigation').getByRole('link', { name: 'Datapath', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Five-stage pipeline' })).toBeVisible();
@@ -108,7 +220,7 @@ test('a program that is opened on another page is in the editor afterwards, from
   await expect(text).not.toContainText('# factorial.s');
   await page.getByRole('navigation').getByRole('link', { name: 'Memory', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
-  await page.getByLabel('Open an example program').selectOption('bubble');
+  await programs(page).selectOption('bubble');
   await expect(page.locator('header [role=status]')).toHaveText(/^Loaded/);
   await page.getByRole('navigation').getByRole('link', { name: 'Code', exact: true }).click();
   await expect(text).toContainText('# bubble_sort.s');
@@ -116,7 +228,7 @@ test('a program that is opened on another page is in the editor afterwards, from
   await page.keyboard.press('Control+z'); // there is nothing to undo in it
   await expect(text).toContainText('# bubble_sort.s');
   await page.keyboard.type('#'); // at the start
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mips-studio.source.v1')!).source)).toMatch(/^## bubble_sort\.s/);
+  await expect.poll(async () => (await kept(page))?.source).toMatch(/^## bubble_sort\.s/);
 });
 
 test('Enter ends the line while the editor offers words', async ({ page }) => {
@@ -127,7 +239,7 @@ test('Enter ends the line while the editor offers words', async ({ page }) => {
   await expect(page.locator('.suggest-widget.visible')).toBeVisible();
   await page.keyboard.type('all');
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mips-studio.source.v1')!).source)).toMatch(/\n {4}syscall\n *$/);
+  await expect.poll(async () => (await kept(page))?.source).toMatch(/\n {4}syscall\n *$/);
 });
 
 test('the run of another program stays, and every page says whose it is', async ({ page }) => {
@@ -136,7 +248,7 @@ test('the run of another program stays, and every page says whose it is', async 
   await open(page, '/?example=factorial&step=22&input=3');
   await page.getByRole('tab', { name: 'Data', exact: true }).click();
   await expect(line).toHaveCount(0);
-  await page.getByLabel('Open an example program').selectOption('bubble');
+  await programs(page).selectOption('bubble');
   await expect(page.locator('header [role=status]')).toHaveText(/^Ready/);
   await expect(line).toBeVisible();
   await page.getByRole('tab', { name: 'Registers', exact: true }).click(); // those of the program in the editor, at its start
@@ -157,12 +269,12 @@ test('the run of another program stays, and every page says whose it is', async 
 
 test('a run ends when another program is opened, which runs when it is asked to', async ({ page }) => {
   await open(page, '/');
-  await page.evaluate(() => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'endless.s', source: '.text\nmain: j main\n', exampleId: null, breakpoints: [] })));
+  await write(page, 'endless.s', '.text\nmain: j main\n');
   await open(page, '/');
   const status = page.locator('header [role=status]');
   await page.keyboard.press('F5');
   await expect(status).toHaveText(/^Running/);
-  await page.getByLabel('Open an example program').selectOption('bubble');
+  await programs(page).selectOption('bubble');
   await expect(status).toHaveText(/^Ready/);
   await page.getByRole('tab', { name: /^Console/ }).click();
   await expect(page.getByText(/^The machine still holds endless\.s, paused at step [0-9]+\.$/)).toBeVisible();
@@ -178,7 +290,7 @@ test('a program does not get the Undo of an earlier one when Code is left before
   await page.keyboard.type('# mine');
   await modes.getByRole('link', { name: 'Memory', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
-  await page.getByLabel('Open an example program').selectOption('bubble');
+  await programs(page).selectOption('bubble');
   // Both clicks in one go: the editor needs longer than that to appear
   await page.evaluate(async () => {
     const link = (name: string) => [...document.querySelectorAll<HTMLElement>('nav[aria-label=Modes] a')].find((a) => a.textContent === name && a.offsetParent)!;
