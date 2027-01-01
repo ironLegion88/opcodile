@@ -1,0 +1,36 @@
+format = 1
+id = "larger"
+version = 1
+isa = "mips32"
+title = "The larger of two"
+topic = "Basics"
+level = "Start here"
+teaches = "A branch skips instructions when a comparison holds, and signed numbers need a comparison for signed numbers."
+brief = '''
+`$t0` and `$t1` each hold a signed number. Leave the larger of the two in `$t2`.
+'''
+hints = [
+  "Put one of them in `$t2` first. When is that wrong?",
+  "`bge $t0, $t1, done` goes to the label `done` if `$t0` is at least `$t1`.",
+  "Is there an instruction like yours for unsigned numbers? They take -3 for a very large number.",
+]
+
+[[test]]
+name = "the first is larger"
+registers = { "$t0" = 9, "$t1" = 4 }
+registers_after = { "$t2" = 9 }
+
+[[test]]
+name = "the second is larger"
+registers = { "$t0" = 4, "$t1" = 9 }
+registers_after = { "$t2" = 9 }
+
+[[test]]
+name = "a negative number"
+hidden = true
+registers = { "$t0" = -3, "$t1" = 2 }
+registers_after = { "$t2" = 2 }
+
+[[solution]]
+file = "solution.s"
+name = "Take the first, unless the second is larger"

@@ -1,0 +1,40 @@
+format = 1
+id = "one-too-many"
+version = 1
+isa = "mips32"
+title = "One too many"
+topic = "Basics"
+level = "Core"
+teaches = "To find a wrong end of a loop, step to its last pass and compare the counter with the limit."
+brief = '''
+`$a0` holds the address of the first word of an array, and `$a1` how many words it has.
+The program counts in `$s0` how many of them are 0. But it looks at one word too many.
+
+Check it, step through the test that fails, and repair it. One line is enough.
+'''
+hints = [
+  "The check names the line that reads too far. How often has the loop gone round by then?",
+  "`$t0` counts the words that the program has looked at. What is in `$t0` and `$a1` when it should stop?",
+]
+guide = "stepping"
+
+[[test]]
+name = "three words"
+data.numbers = [5, 0, 0]
+registers = { "$a0" = "@numbers", "$a1" = 3 }
+registers_after = { "$s0" = 2 }
+
+[[test]]
+name = "an empty array"
+hidden = true
+data.numbers = [0]
+registers = { "$a0" = "@numbers", "$a1" = 0 }
+registers_after = { "$s0" = 0 }
+
+[[solution]]
+file = "solution.s"
+name = "Stop when all words have been seen"
+
+[[solution]]
+file = "from-one.s"
+name = "Count from 1"

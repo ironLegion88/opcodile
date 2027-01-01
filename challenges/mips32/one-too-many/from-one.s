@@ -1,0 +1,13 @@
+.text
+    move  $s0, $zero
+    li    $t0, 1
+next:
+    bgt   $t0, $a1, done
+    lw    $t1, 0($a0)
+    bne   $t1, $zero, skip
+    addiu $s0, $s0, 1
+skip:
+    addiu $a0, $a0, 4
+    addiu $t0, $t0, 1
+    b     next
+done:
