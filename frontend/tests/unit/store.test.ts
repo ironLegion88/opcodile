@@ -279,6 +279,98 @@ describe('several programs', () => {
     expect(app()).toMatchObject({ deleted: null, others: [] });
   });
 
+  it('says once that a closed program is not gone, when nothing else is being said', async () => {
+    const { app, engine } = await openWith(THREE), mine = app().doc;
+    app().newFile();
+    app().close(); // an empty one is gone, and nothing is lost
+    expect(app().notice).toBeNull();
+    app().newFile();
+    await settled();
+    engine.assemble.mockRejectedValueOnce(new Error('something else'));
+    await app().assemble();
+    app().close(mine);
+    expect(app().notice).toMatchObject({ text: 'something else' });
+    app().show(mine);
+    app().close();
+    expect(app().notice).toMatchObject({ kind: 'info', text: expect.stringContaining('test.s is closed, not deleted') });
+    app().show(mine);
+    app().close();
+    expect(app().notice).toBeNull();
+  });
+
+  it('closes and deletes one that is not in the editor, and leaves the run alone', async () => {
+    const { app, engine, runOf } = await openWith(THREE), mine = app().doc;
+    app().newFile();
+    app().setSource('second');
+    const second = app().doc;
+    app().show(mine);
+    await settled();
+    await app().step();
+    expect(runOf(app(), mine)).toBe('paused at step 1');
+    expect(runOf(app(), second)).toBeNull();
+    app().close(second);
+    expect(app()).toMatchObject({ doc: mine, open: [{ name: 'test.s' }], others: [{ name: 'untitled.s' }] });
+    app().remove(second);
+    expect(app()).toMatchObject({ doc: mine, others: [], deleted: { doc: { name: 'untitled.s' } } });
+    expect(storage.getItem(DOC + second)).toBeNull();
+    app().undoDelete();
+    expect(app()).toMatchObject({ doc: mine, others: [{ name: 'untitled.s' }], deleted: null });
+    expect(stored(second).source).toBe('second');
+    expect(app().sim).toMatchObject({ state: 'paused' });
+    expect(engine.load).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes another name, in the machine too, but not that of another one', async () => {
+    const { app } = await openWith(THREE), mine = app().doc;
+    await app().step();
+    expect(app().rename(mine, ' lab1.s ')).toBeNull();
+    expect(app()).toMatchObject({ fileName: 'lab1.s', loaded: { name: 'lab1.s' }, open: [{ name: 'lab1.s' }] });
+    expect(stored(mine).name).toBe('lab1.s');
+    app().newFile();
+    expect(app().rename(app().doc, 'LAB1.s')).toBe('taken');
+    expect(app().rename(app().doc, '  ')).toBe('empty');
+    expect(app().rename(app().doc, 'lab2.s')).toBeNull(); // before anything is typed
+    app().setSource('second');
+    expect(stored(app().doc).name).toBe('lab2.s');
+    expect(app().rename(mine, 'first.s')).toBeNull(); // another one is in the editor
+    expect(app()).toMatchObject({ fileName: 'lab2.s', loaded: { name: 'first.s' }, open: [{ name: 'first.s' }, { name: 'lab2.s' }] });
+  });
+
+  it('opens a new one beside one that only has another name', async () => {
+    const { app } = await open();
+    app().newFile();
+    app().rename(app().doc, 'lab1.s');
+    app().newFile();
+    expect(app().open).toMatchObject([{ name: EXAMPLES[0].file }, { name: 'lab1.s' }, { name: 'untitled.s' }]);
+    expect(app().fileName).toBe('untitled.s');
+  });
+
+  it('is not said to be at a place of its run once it was edited, nor to be paused between two automatic steps', async () => {
+    const { app, runOf } = await openWith(THREE), mine = app().doc, walk = app().autoStep();
+    await settled();
+    expect(app()).toMatchObject({ stepping: true, sim: { state: 'paused' } });
+    expect(runOf(app(), mine)).toBe('running');
+    await app().pause();
+    await walk;
+    expect(runOf(app(), mine)).toBe('paused at step 1');
+    app().setSource('edited');
+    expect(runOf(app(), mine)).toBeNull();
+    app().newFile();
+    expect(runOf(app(), mine)).toBeNull();
+    app().show(mine);
+    app().setSource(THREE);
+    app().newFile();
+    expect(runOf(app(), mine)).toBe('paused at step 1');
+  });
+
+  it('can be copied, with its breakpoints', async () => {
+    const { app } = await openWith(THREE, [2]), mine = app().doc;
+    app().duplicate();
+    expect(app()).toMatchObject({ fileName: 'test-2.s', source: THREE, breakpoints: [2], own: true });
+    app().setSource('changed');
+    expect(stored(mine).source).toBe(THREE);
+  });
+
   it('deletes everything, also what the machine has', async () => {
     const { app, engine, isStuckOn } = await openWith(THREE);
     await app().step();
@@ -468,6 +560,41 @@ describe('a program in two browser tabs', () => {
     expect(second.app()).toMatchObject({ doc: id, source: THREE });
     second.app().setSource('again');
     expect(stored(id)).toMatchObject({ name: 'test.s', source: 'again' });
+  });
+
+  it('can be brought back when it is closed here after it was deleted there', async () => {
+    const { first, second } = await both(), id = first.app().doc;
+    second.app().remove();
+    first.tell('storage', { key: DOC + id });
+    first.app().close();
+    expect(first.app()).toMatchObject({ notice: null, others: [], deleted: { doc: { name: 'test.s', source: THREE } } });
+    first.app().undoDelete();
+    expect(first.app()).toMatchObject({ source: THREE, deleted: null });
+    expect(stored(first.app().doc).source).toBe(THREE);
+  });
+
+  it('is two programs, and the page says so, if it is renamed here before the change from there has come', async () => {
+    const { first, second } = await both(), id = first.app().doc;
+    first.app().newFile();
+    second.app().setSource('theirs');
+    first.app().rename(id, 'lab1.s');
+    expect(first.app()).toMatchObject({ fileName: 'untitled.s', open: [{ name: 'lab1.s' }, { name: 'test.s' }, { name: 'untitled.s' }] });
+    expect(first.app().notice?.text).toMatch(/^test\.s was changed in another browser tab too\. Your text is now lab1\.s/);
+  });
+
+  it('has its new name when the deletion of another one makes room for it', async () => {
+    const { first, second } = await both();
+    first.app().duplicate();
+    const other = first.app().doc;
+    first.app().show(first.app().open[0].id);
+    storage.room = storage.used + 20;
+    first.app().setSource('x'.repeat(THREE.length + 300));
+    storage.room = Infinity;
+    second.app().setSource('theirs');
+    first.app().remove(other);
+    expect(first.app()).toMatchObject({ fileName: 'test-2.s', unsaved: [], deleted: { doc: { id: other } } });
+    expect(stored(first.app().doc)).toMatchObject({ name: 'test-2.s' });
+    expect(first.app().notice?.text).toContain('Your text is now test-2.s');
   });
 
   it('is up to date also if another one was in front', async () => {

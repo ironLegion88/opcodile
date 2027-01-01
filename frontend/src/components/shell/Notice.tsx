@@ -7,7 +7,7 @@ export function Notice({ kind, text, children }: { kind: 'error' | 'info'; text:
   return (
     <div role="alert" className={`flex items-start gap-3 px-5 py-2.5 border-b text-[13.5px] ${kind === 'error' ? 'bg-correction-tint border-correction/30 text-ink' : 'bg-control-tint border-control/25 text-ink'}`}>
       {kind === 'error' ? <CircleAlert size={17} className="text-correction mt-0.5 shrink-0" /> : <Info size={17} className="text-control mt-0.5 shrink-0" />}
-      <p className="flex-1">{text}</p>
+      <p className="flex-1 min-w-0 [overflow-wrap:anywhere]">{text}</p>
       {children}
     </div>
   );

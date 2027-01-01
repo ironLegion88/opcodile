@@ -52,18 +52,20 @@ test('the program menu works from the keyboard: download, close, delete and take
   const button = page.getByRole('button', { name: 'Program menu' }), item = (name: string | RegExp) => page.getByRole('menuitem', { name }), chosen = programs(page).locator('option:checked');
   await button.focus();
   await page.keyboard.press('Enter');
+  await expect(item('Rename mine.s')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
   await expect(item('Download mine.s')).toBeFocused();
   const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
   expect(file.suggestedFilename()).toBe('mine.s');
   await expect(button).toBeFocused();
 
   await page.keyboard.press('ArrowDown');
-  await expect(item('Download mine.s')).toBeFocused();
+  await expect(item('Rename mine.s')).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await expect(item(/^Delete my work/)).toBeFocused();
   await page.keyboard.press('Home');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
   await expect(item('Delete mine.s')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
@@ -81,6 +83,7 @@ test('the program menu works from the keyboard: download, close, delete and take
   await button.click();
   await item('Close mine.s').click();
   await expect(programs(page).locator('optgroup[label="My programs"] option')).toHaveText(['mine.s']);
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('mine.s is closed, not deleted');
   await button.click();
   await expect(item(/^Delete factorial/)).toHaveAttribute('aria-disabled', 'true'); // an example
 });

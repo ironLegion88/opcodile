@@ -21,6 +21,13 @@ export function fmt(v: number, f: NumFormat): string {
   }
 }
 
+/** When something was: "today, 14:05", "3 Jan, 09:30", and the year if it is another one. */
+export function when(at: number, now = Date.now()): string {
+  const then = new Date(at), today = new Date(now), time = then.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (then.toDateString() === today.toDateString()) return `today, ${time}`;
+  return `${then.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: then.getFullYear() === today.getFullYear() ? undefined : 'numeric' })}, ${time}`;
+}
+
 /** A text with \n at the end of each line, whatever was there. */
 export const withLf = (text: string) => text.replace(/\r\n?/g, '\n');
 

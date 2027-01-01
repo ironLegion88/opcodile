@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  asciiOf, bin, doubleFromBits, floatFromBits, fmt, hex, parseAddress, parseWhole, shortFloat, wordBytes,
-} from '@/lib/format';
+  asciiOf, bin, doubleFromBits, floatFromBits, fmt, hex, parseAddress, parseWhole, shortFloat, wordBytes, when } from '@/lib/format';
 
 describe('numbers', () => {
   it('shows one word in each format', () => {
@@ -60,5 +59,14 @@ describe('memory', () => {
     expect(parseAddress('10010000')).toBe(0x10010000); // hex, although all its digits are decimal ones
     expect(parseAddress('FFFFFFFF')).toBe(0xffffffff);
     for (const text of ['', '0x', 'main', '1001000g', '$sp', '-4', '0x110010000']) expect(parseAddress(text)).toBeNull();
+  });
+});
+
+describe('when something was', () => {
+  it('leaves out what goes without saying', () => {
+    const now = new Date(2027, 0, 18, 14, 30).getTime();
+    expect(when(new Date(2027, 0, 18, 9, 5).getTime(), now)).toBe('today, 09:05');
+    expect(when(new Date(2027, 0, 17, 23, 59).getTime(), now)).toBe('17 Jan, 23:59');
+    expect(when(new Date(2026, 11, 31, 0, 0).getTime(), now)).toBe('31 Dec 2026, 00:00');
   });
 });

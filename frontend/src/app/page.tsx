@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import NextInstruction from '@/components/code/NextInstruction';
+import ProgramTabs from '@/components/code/ProgramTabs';
 import Inspector from '@/components/inspector/Inspector';
 import Page from '@/components/shell/Page';
 import { useIsa, useStudio } from '@/lib/store';
@@ -41,7 +42,7 @@ export default function CodePage() {
       </div>
       <section aria-label="Editor" className="flex flex-col min-w-0 min-h-[60vh] lg:min-h-0 border-b lg:border-b-0 lg:border-r border-rule bg-sheet lg:col-start-1 lg:row-start-1 lg:row-span-2">
         {/* Not the whole of a short window: over the editor, the wheel and a finger scroll the program, not the page */}
-        <div className="flex-1 min-h-0 short:flex-none short:h-[50vh]"><CodeEditor /></div>
+        <ProgramTabs className="flex-1 min-h-0 short:flex-none short:h-[50vh]"><CodeEditor /></ProgramTabs>
         <Problems />
         <p className="px-4 py-2 border-t border-rule text-[12px] text-ink-3 bg-paper">
           Click a line number to set a breakpoint (F9). F5 runs or continues, F10 steps, Shift+F10 steps back. Ctrl+M (Mac: Ctrl+Shift+M) lets Tab leave the editor.

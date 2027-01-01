@@ -115,6 +115,7 @@ export default function CodeEditor() {
   const monacoRef = useRef<Monaco | null>(null);
   const shownRef = useRef<DocId | null>(null);
   const decoRef = useRef<string[]>([]);
+  const actionsRef = useRef<{ dispose: () => void }[]>([]);
   // The editor loads after the first render; what is drawn in it has to wait, and then be drawn once
   const [mounted, setMounted] = useState(false);
 
@@ -165,14 +166,26 @@ export default function CodeEditor() {
         useStudio.getState().toggleBreakpoint(e.target.position.lineNumber);
       }
     });
-    editor.addCommand(monaco.KeyCode.F9, () => {
-      const p = editor.getPosition();
-      if (p) useStudio.getState().toggleBreakpoint(p.lineNumber);
-    });
-    // Let F5 / F10 reach the app's run controls instead of Monaco.
-    editor.addCommand(monaco.KeyCode.F5, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F5' })));
-    editor.addCommand(monaco.KeyCode.F10, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10' })));
-    editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F10, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true })));
+    // In the editor's list of commands (F1) too. F5 and F10 go to the page, which has the run controls
+    const { KeyCode, KeyMod } = monaco, Chord = KeyMod.CtrlCmd | KeyCode.KeyK;
+    const press = (key: string, shiftKey = false) => () => window.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey }));
+    const goTo = (by: number) => () => {
+      const { open, doc: front, show } = useStudio.getState(), at = open.findIndex((o) => o.id === front);
+      if (open.length > 1) show(open[(at + by + open.length) % open.length].id);
+    };
+    const actions: [id: string, label: string, keys: number[], run: () => void][] = [
+      ['breakpoint', 'Breakpoint on This Line', [KeyCode.F9], () => {
+        const p = editor.getPosition();
+        if (p) useStudio.getState().toggleBreakpoint(p.lineNumber);
+      }],
+      ['run', 'Run, Continue or Pause', [KeyCode.F5], press('F5')],
+      ['step', 'Step One Instruction', [KeyCode.F10], press('F10')],
+      ['step-back', 'Step Back', [KeyMod.Shift | KeyCode.F10], press('F10', true)],
+      ['next-program', 'Next Program', [KeyMod.chord(Chord, KeyCode.PageDown)], goTo(1)],
+      ['previous-program', 'Previous Program', [KeyMod.chord(Chord, KeyCode.PageUp)], goTo(-1)],
+      ['close-program', 'Close This Program', [], () => useStudio.getState().close()],
+    ];
+    actionsRef.current = actions.map(([id, label, keybindings, run]) => editor.addAction({ id: `opcodile.${id}`, label, keybindings, run }));
     document.fonts?.ready.then(() => monaco.editor.remeasureFonts());
     setMounted(true);
   };
@@ -188,6 +201,7 @@ export default function CodeEditor() {
   // Before the wrapper's own cleanup, which takes the editor away
   useLayoutEffect(() => () => {
     if (edRef.current && shownRef.current !== null) programs.get(shownRef.current)?.model.leave(edRef.current);
+    for (const action of actionsRef.current) action.dispose(); // they do not go with the editor
   }, []);
 
   useEffect(() => {
