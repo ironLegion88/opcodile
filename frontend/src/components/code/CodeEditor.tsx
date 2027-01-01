@@ -7,7 +7,7 @@ loader.config({ paths: { vs: `${process.env.NEXT_PUBLIC_BASE_PATH}/monaco/vs` } 
 import { useEffect, useRef, useState } from 'react';
 import { mnemonicOf, referenceOf } from '@/isa/derive';
 import type { IsaModule } from '@/isa/types';
-import { useIsa, useStudio, isLive, lineForAddress } from '@/lib/store';
+import { useIsa, useStudio, isLive, lineForAddress, shownProgram } from '@/lib/store';
 
 type Ed = Parameters<OnMount>[0];
 const languagesReady = new Set<string>();
@@ -100,9 +100,6 @@ export default function CodeEditor() {
   const source = useStudio((s) => s.source);
   const problems = useStudio((s) => s.problems);
   const breakpoints = useStudio((s) => s.breakpoints);
-  const sim = useStudio((s) => s.sim);
-  const assembled = useStudio((s) => s.assembled);
-  const loadedFor = useStudio((s) => s.loadedFor);
   const theme = useStudio((s) => s.theme);
   const edRef = useRef<Ed | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
@@ -111,7 +108,7 @@ export default function CodeEditor() {
   // The editor loads after the first render; what is drawn in it has to wait, and then be drawn once
   const [mounted, setMounted] = useState(false);
 
-  const pcLine = sim && isLive({ sim, loadedFor, source }) && sim.state !== 'finished' ? lineForAddress(assembled, sim.pc) : null;
+  const pcLine = useStudio((s) => (s.sim && isLive(s) && s.sim.state !== 'finished' ? lineForAddress(shownProgram(s).result, s.sim.pc) : null));
 
   const onMount: OnMount = (editor, monaco) => {
     edRef.current = editor;

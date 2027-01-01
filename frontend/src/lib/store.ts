@@ -20,19 +20,23 @@ export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 /** A program as the browser keeps it. */
 interface Program { fileName: string; source: string; exampleId: string | null; breakpoints: number[] }
 
+/** What the machine was loaded with: the text, what the assembler made of it, and the `seed` and the `opened` of that moment. */
+interface Loaded { source: string; result: AssembleResult; seed: number | null; opened: number }
+
 interface Store {
   fileName: string;
   source: string;
   exampleId: string | null;
+  /** Goes up when another program is opened, also one with the same text. An edit leaves it. */
+  opened: number;
   /** The user's own program that another one has taken the place of, until it is brought back or let go. */
   replaced: Program | null;
 
   assembled: AssembleResult | null;
   assembledFor: string | null;
   problems: AsmProblem[];
-  loadedFor: string | null;
-  /** The `seed` that the program was loaded with. */
-  loadedSeed: number | null;
+  /** The program in the machine. It stays after an edit or when another one is opened, so that the last run keeps its lines. */
+  loaded: Loaded | null;
 
   sim: SimState | null;
   prev: SimState | null;
@@ -68,6 +72,7 @@ interface Store {
   undoReplace: () => void;
   forgetReplaced: () => void;
   assemble: () => Promise<AssembleResult | null>;
+  /** Has the program of the editor in the machine. False if it has errors or could not be loaded. */
   ensureLoaded: () => Promise<boolean>;
   step: () => Promise<void>;
   stepBack: () => Promise<void>;
@@ -132,7 +137,12 @@ let lostLink: URLSearchParams | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
 
 /** Whether the machine holds the program in the editor. After an edit it does not, until the program is loaded again. */
-export const isLive = (s: Pick<Store, 'sim' | 'loadedFor' | 'source'>): boolean => !!s.sim && s.sim.state !== 'idle' && s.loadedFor === s.source;
+export const isLive = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'opened'>): boolean =>
+  !!s.sim && s.sim.state !== 'idle' && !!s.loaded && s.loaded.source === s.source && s.loaded.opened === s.opened;
+
+/** The program to show beside the editor, as a text and the addresses of its lines: the one in the machine if it is live, otherwise the last one without errors. */
+export const shownProgram = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'opened' | 'assembled' | 'assembledFor'>): { source: string; result: AssembleResult | null } =>
+  isLive(s) ? s.loaded! : { source: s.assembledFor ?? '', result: s.assembled };
 
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
   if (!r) return null;
@@ -184,7 +194,10 @@ export const useStudio = create<Store>((set, get) => {
   };
 
   /** Where the program stops: at the first instruction of each line with a breakpoint. */
-  const breakpointAddresses = () => get().breakpoints.flatMap((l) => addressesForLine(get().assembled, l).slice(0, 1));
+  const breakpointAddresses = () => {
+    const { result } = shownProgram(get());
+    return get().breakpoints.flatMap((l) => addressesForLine(result, l).slice(0, 1));
+  };
 
   const syncBreakpoints = async () => {
     if (!get().assembled) return;
@@ -205,7 +218,7 @@ export const useStudio = create<Store>((set, get) => {
     try {
       if (fresh) await restoreConfig();
       const s = await engine.state();
-      set({ ...machineOf(s), prev: null, changeTick: get().changeTick + 1, loadedFor: s.state === 'idle' ? null : get().loadedFor });
+      set({ ...machineOf(s), prev: null, changeTick: get().changeTick + 1, loaded: s.state === 'idle' ? null : get().loaded });
       const { source, exampleId } = get();
       if (lostLink && examples().some((x) => x.id === lostLink?.get('example') && x.id === exampleId && x.source === source)) { await get().openLink(lostLink); return; }
       if (isStuckOn(source)) {
@@ -235,6 +248,7 @@ export const useStudio = create<Store>((set, get) => {
         await loadProgram(r, get().source);
       } else {
         accept(await engine.reset());
+        set({ loaded: null });
       }
     } catch (e) { fail(e); }
   };
@@ -257,7 +271,7 @@ export const useStudio = create<Store>((set, get) => {
   /** The engine stopped or starts anew: the machine and its program are gone. */
   const forgetMachine = () => {
     if (get().stepping) stopStepping(); // one that waits for the simulator to start goes on waiting
-    if (get().sim) set({ sim: null, prev: null, loadedFor: null });
+    if (get().sim) set({ sim: null, prev: null, loaded: null });
   };
 
   const setReplaced = (replaced: Program | null) => {
@@ -270,22 +284,22 @@ export const useStudio = create<Store>((set, get) => {
     const present = programOf(get());
     if (isOwn(present) && present.source !== next.source) setReplaced(present);
     stopStepping();
-    set({ ...programOf(next), seed: null, loadedFor: null });
+    set({ ...programOf(next), seed: null, opened: get().opened + 1 });
   };
 
   /** Loads an assembled program, or throws and leaves the machine as it was. */
   const loadProgram = async (r: AssembleResult, source: string): Promise<void> => {
     lostLink = null;
-    const { seed } = get();
+    const { seed, opened } = get();
     const s = await engine.load(r, seed);
-    set({ loadedFor: source, loadedSeed: seed, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
+    set({ loaded: { source, result: r, seed, opened }, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
     await syncBreakpoints();
   };
 
   return {
     ...programOfExample(isaOf().examples[0]),
-    replaced: null,
-    assembled: null, assembledFor: null, problems: [], loadedFor: null, loadedSeed: null,
+    opened: 0, replaced: null,
+    assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
     theme: 'light', inspector: 'registers',
@@ -376,9 +390,9 @@ export const useStudio = create<Store>((set, get) => {
     })(),
 
     ensureLoaded: async () => {
-      const { loadedFor, loadedSeed, seed, sim } = get();
-      const outdated = sim?.state === 'loaded' && loadedSeed !== seed; // a program that has begun keeps its seed to the end
-      if (loadedFor === get().source && sim && sim.state !== 'idle' && !outdated) return true;
+      const { loaded, seed, sim } = get();
+      const outdated = sim?.state === 'loaded' && loaded?.seed !== seed; // a program that has begun keeps its seed to the end
+      if (isLive(get()) && !outdated) return true;
       const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
       if (!r) {
         // Without problems to point at, assemble() has already said what went wrong

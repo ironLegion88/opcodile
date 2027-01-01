@@ -7,7 +7,7 @@ import {
   BookOpen, ArrowRightLeft, ChevronsRight, CodeXml, Cpu, Gauge, MemoryStick, Moon, Pause, Play, RotateCcw,
   StepBack, StepForward, Sun, X, CircleAlert, Info, FilePlus,
 } from 'lucide-react';
-import { SPEEDS, useIsa, useStudio, isLive, lineForAddress } from '@/lib/store';
+import { SPEEDS, useIsa, useStudio, isLive, lineForAddress, shownProgram } from '@/lib/store';
 import { wanted } from '@/lib/format';
 
 const MODES = [
@@ -29,9 +29,8 @@ export function AluMark({ size = 28, className = '' }: { size?: number; classNam
 
 function useStatus() {
   const sim = useStudio((s) => s.sim);
-  const assembled = useStudio((s) => s.assembled);
-  const loadedFor = useStudio((s) => s.loadedFor);
-  const source = useStudio((s) => s.source);
+  const live = useStudio(isLive);
+  const program = useStudio((s) => shownProgram(s).result);
   const engineStatus = useStudio((s) => s.engineStatus);
   const problems = useStudio((s) => s.problems);
   const applying = useStudio((s) => s.applying);
@@ -46,9 +45,9 @@ function useStatus() {
     }
     if (applying) return { tone: 'live' as const, text: 'Applying the configuration…' };
     if (problems.length) return { tone: 'error' as const, text: `${problems.length} assembly ${problems.length === 1 ? 'error' : 'errors'}` };
-    const words = assembled?.machine_code.length ?? 0;
-    if (!sim || !isLive({ sim, loadedFor, source })) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
-    const line = lineForAddress(assembled, sim.pc);
+    const words = program?.machine_code.length ?? 0;
+    if (!sim || !live) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
+    const line = lineForAddress(program, sim.pc);
     const where = line ? `line ${line}` : `PC ${sim.pc.toString(16)}`;
     const steps = sim.steps !== undefined ? ` · step ${sim.steps}` : '';
     if (stepping && sim.state !== 'input_wait') return { tone: 'live' as const, text: 'Stepping…', progress: `${where}${steps}` };
@@ -61,7 +60,7 @@ function useStatus() {
       case 'error': return { tone: 'error' as const, text: `Stopped with an error at ${where}` };
       default: return { tone: 'quiet' as const, text: sim.state };
     }
-  }, [sim, assembled, loadedFor, source, engineStatus, problems, applying, stepping]);
+  }, [sim, live, program, engineStatus, problems, applying, stepping]);
 }
 
 /** A button that keeps the keyboard focus while it cannot be used: `disabled` would drop it at each step. */
