@@ -21,8 +21,11 @@ async function open({ draft, config, search = '', ready = true, session = new Fa
   if (config !== undefined) storage.setItem(CONFIG, JSON.stringify(config));
   const location = { pathname: '/', search };
   vi.stubGlobal('sessionStorage', session);
-  const back: (() => void)[] = [];
-  vi.stubGlobal('window', { location, addEventListener: (_: string, listener: () => void) => { back.push(listener); }, history: { replaceState: (_: unknown, __: string, url: string) => { location.search = new URL(url, 'http://app').search; } } });
+  const listeners: [string, (e: unknown) => void][] = [], listen = (type: string, listener: (e: unknown) => void) => { listeners.push([type, listener]); };
+  const tell = (type: string, e: unknown = {}) => { for (const [of, listener] of listeners) if (of === type) listener(e); };
+  const page = { documentElement: { dataset: {} }, visibilityState: 'visible', addEventListener: listen };
+  vi.stubGlobal('document', page);
+  vi.stubGlobal('window', { location, addEventListener: listen, history: { replaceState: (_: unknown, __: string, url: string) => { location.search = new URL(url, 'http://app').search; } } });
   const { useStudio, ...rest } = await import('@/lib/store');
   const { EngineError } = await import('@/lib/engine');
   const app = () => useStudio.getState();
@@ -30,8 +33,8 @@ async function open({ draft, config, search = '', ready = true, session = new Fa
   if (ready) engine.status({ phase: 'ready', fresh: true });
   await settled();
   /** The Back button of the browser, to an address of this page. */
-  const goBack = async (to: string) => { location.search = to; for (const listener of back) listener(); await new Promise((done) => setTimeout(done)); };
-  return { ...rest, app, engine, EngineError, session, location, goBack };
+  const goBack = async (to: string) => { location.search = to; tell('popstate'); await new Promise((done) => setTimeout(done)); };
+  return { ...rest, app, engine, EngineError, session, location, goBack, tell, page };
 }
 
 /** The app with this program in the editor. */
@@ -372,6 +375,121 @@ describe('several programs', () => {
     expect(engine.assemble).not.toHaveBeenCalled();
     expect(app().notice).toMatchObject({ text: expect.stringContaining('has not tried again') });
     expect(isStuckOn(THREE)).toBe(true);
+  });
+});
+
+describe('a program in two browser tabs', () => {
+  type App = Awaited<ReturnType<typeof open>>;
+  /** The second one is told when the first one has stored something. */
+  const both = async () => { const first = await openWith(THREE, [2]), second = await open(); return { first, second, tell: () => second.tell('storage', { key: DOC + first.app().doc }) }; };
+  /** Each store finds its own page under the one global name. */
+  const inTab = ({ page }: App) => vi.stubGlobal('document', page);
+
+  it('has the newest text in both, and is not stored again for that', async () => {
+    const { first, second, tell } = await both();
+    first.app().setSource('theirs', [1]);
+    const before = storage.getItem(DOC + first.app().doc);
+    tell();
+    expect(second.app()).toMatchObject({ doc: first.app().doc, source: 'theirs', breakpoints: [1], notice: null });
+    expect(storage.getItem(DOC + first.app().doc)).toBe(before);
+    second.app().setSource('mine');
+    first.tell('storage', { key: DOC + first.app().doc });
+    expect(first.app()).toMatchObject({ source: 'mine', open: [{ name: 'test.s' }], others: [] });
+  });
+
+  it('ends the run of the earlier text and is assembled', async () => {
+    const { first, second, tell } = await both();
+    await second.app().run();
+    vi.useFakeTimers();
+    first.app().setSource('theirs');
+    tell();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(second.engine.pause).toHaveBeenCalledTimes(1);
+    expect(second.app()).toMatchObject({ assembledFor: 'theirs', loaded: { source: THREE } });
+  });
+
+  it('goes on running if only its breakpoints were changed, which count at once', async () => {
+    const { first, second, tell } = await both();
+    await second.app().run();
+    first.app().toggleBreakpoint(3);
+    tell();
+    await settled();
+    expect(second.engine.pause).not.toHaveBeenCalled();
+    expect(second.engine.setBreakpoints).toHaveBeenLastCalledWith([0x00400004, 0x00400008]);
+  });
+
+  it('runs although its breakpoints are changed while it is being loaded', async () => {
+    const { first, second, tell } = await both();
+    second.engine.setBreakpoints.mockImplementationOnce(async () => { first.app().toggleBreakpoint(3); tell(); });
+    await second.app().run();
+    expect(second.engine.run).toHaveBeenCalledTimes(1);
+    expect(second.app()).toMatchObject({ breakpoints: [2, 3], loaded: { name: 'test.s' } });
+  });
+
+  it('goes on stepping by itself if only its breakpoints were changed', async () => {
+    const first = await openWith(THREE), second = await open(), walk = second.app().autoStep();
+    await settled();
+    first.app().toggleBreakpoint(3);
+    second.tell('storage', { key: DOC + first.app().doc });
+    expect(second.app()).toMatchObject({ breakpoints: [3], stepping: true });
+    await second.app().pause();
+    await walk;
+  });
+
+  it('catches up when it is looked at again, and not before', async () => {
+    const { first, second, tell } = await both();
+    inTab(second);
+    second.page.visibilityState = 'hidden';
+    first.app().setSource('theirs');
+    tell();
+    expect(second.app().source).toBe(THREE);
+    second.page.visibilityState = 'visible';
+    second.tell('visibilitychange');
+    expect(second.app().source).toBe('theirs');
+  });
+
+  it('keeps a text that is not saved, and both in the end', async () => {
+    const { first, second, tell } = await both(), id = first.app().doc;
+    storage.room = storage.used + 20;
+    second.app().setSource('x'.repeat(500));
+    storage.room = Infinity;
+    first.app().setSource('theirs');
+    tell();
+    expect(second.app().source).toHaveLength(500);
+    second.app().setSource('mine');
+    expect(second.app()).toMatchObject({ fileName: 'test-2.s', source: 'mine' });
+    expect(stored(id).source).toBe('theirs');
+  });
+
+  it('stays here when it is deleted there, and is stored again with the next change', async () => {
+    const { first, second, tell } = await both(), id = first.app().doc;
+    first.app().remove();
+    tell();
+    expect(second.app()).toMatchObject({ doc: id, source: THREE });
+    second.app().setSource('again');
+    expect(stored(id)).toMatchObject({ name: 'test.s', source: 'again' });
+  });
+
+  it('is up to date also if another one was in front', async () => {
+    const { first, second, tell } = await both(), id = first.app().doc;
+    second.app().openExample(EXAMPLES[1].id);
+    await settled();
+    first.app().setSource('theirs');
+    tell();
+    expect(second.app().source).toBe(EXAMPLES[1].source);
+    second.app().show(id);
+    await settled();
+    expect(second.app()).toMatchObject({ source: 'theirs', assembledFor: 'theirs' });
+  });
+
+  it('is in the list as soon as it is written, and other entries change nothing', async () => {
+    const { first, second } = await both();
+    first.app().newFile();
+    first.app().setSource('new');
+    second.tell('storage', { key: CONFIG });
+    expect(second.app().others).toEqual([]);
+    second.tell('storage', { key: DOC + first.app().doc });
+    expect(second.app().others).toMatchObject([{ name: 'untitled.s' }]);
   });
 });
 
