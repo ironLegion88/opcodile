@@ -357,6 +357,26 @@ describe('several programs', () => {
     expect(app()).toMatchObject({ fileName: 'lab2.s', loaded: { name: 'first.s' }, open: [{ name: 'first.s' }, { name: 'lab2.s' }] });
   });
 
+  it('says which one is the original while a changed copy has the same name', async () => {
+    const { app } = await open(), file = EXAMPLES[0].file, labels = () => [...app().open, ...app().others].map((p) => p.label);
+    expect(labels()).toEqual([file]);
+    app().setSource('changed');
+    expect(labels()).toEqual([file]);
+    app().openExample(EXAMPLES[0].id);
+    expect(labels()).toEqual([file, `${file} · original`]);
+    const copy = app().open[0].id;
+    app().close(copy); // it is still under My programs
+    expect(labels()).toEqual([`${file} · original`, file]);
+    app().rename(copy, 'mine.s');
+    expect(labels()).toEqual([file, 'mine.s']);
+    app().newFile();
+    app().setSource('more');
+    app().newFile();
+    expect(labels()).toEqual([file, 'untitled.s', 'untitled.s · empty', 'mine.s']);
+    app().setSource('even more');
+    expect(labels()).toEqual([file, 'untitled.s', 'untitled-2.s', 'mine.s']);
+  });
+
   it('opens a new one beside one that only has another name', async () => {
     const { app } = await open();
     app().newFile();
@@ -667,6 +687,20 @@ describe('a program in two browser tabs', () => {
     await first.app().removeAll();
     third.tell('storage', cleared); // one that is looked at does not wait
     expect(third.app()).toMatchObject({ fileName: 'untitled.s', own: false });
+  });
+
+  it('hears of its errors although an edit made it a program of its own', async () => {
+    const { first, second } = await both(), answer = later<never>();
+    first.engine.step.mockReturnValueOnce(answer.promise);
+    const done = first.app().step();
+    await settled();
+    second.app().setSource('theirs');
+    first.app().setSource('mine');
+    first.app().dismissNotice();
+    expect(first.app().fileName).toBe('test-2.s');
+    answer.reject(new first.EngineError('refused', 'Not now'));
+    await done;
+    expect(first.app().notice).toMatchObject({ text: 'Not now' });
   });
 
   it('is up to date also if another one was in front', async () => {
@@ -1678,6 +1712,54 @@ describe('another program in the editor than in the machine', () => {
     app().newFile();
     for (const patch of [{ output: 'text' }, { state: 'input_wait' }, { state: 'error', error: 'It went wrong.' }] as const) engine.report(patch);
     expect(app()).toMatchObject({ consoleUnread: false, inspector: 'registers', notice: null });
+  });
+
+  it('does not have its late errors shown beside this one', async () => {
+    const begun = ['stepBack', 'provideInput', 'pause'];
+    for (const [command, request] of [['step', 'load'], ['step', 'step'], ['stepBack', 'stepBack'], ['run', 'load'], ['run', 'run'], ['autoStep', 'load'], ['autoStep', 'step'], ['reset', 'load'],
+      ['provideInput', 'input'], ['pause', 'pause'], ['openLink', 'load'], ['openLink', 'step']] as const) {
+      for (const left of [true, false]) {
+        storage = new FakeStorage();
+        vi.stubGlobal('localStorage', storage);
+        const { app, engine, EngineError } = await openWith(THREE), answer = later<never>(), which = `${command}, ${request}, ${left}`;
+        if (begun.includes(command)) await app().step();
+        if (command === 'pause') await app().run();
+        engine[request].mockReturnValueOnce(answer.promise);
+        const done = command === 'provideInput' ? app().provideInput('1') : command === 'openLink' ? app().openLink(LINK) : app()[command]();
+        await settled();
+        expect(engine[request], which).toHaveBeenCalled();
+        if (left) app().newFile();
+        answer.reject(new EngineError('refused', 'Not now'));
+        await done;
+        await settled();
+        expect(app(), which).toMatchObject({ busy: false, stepping: false, notice: left ? null : { kind: 'error', text: 'Not now' } });
+      }
+    }
+  });
+
+  it('does not keep this one from being assembled when its own text is refused', async () => {
+    const { app, engine, EngineError } = await openWith(THREE), answer = later<never>();
+    app().setSource('left');
+    engine.assemble.mockReturnValueOnce(answer.promise);
+    void app().assemble();
+    app().newFile(); // an example would be assembled again when it is loaded
+    const { source } = app();
+    answer.reject(new EngineError('refused', 'Not now'));
+    await settled();
+    expect(app()).toMatchObject({ source, assembledFor: source, notice: null });
+  });
+
+  it('still has it said that the simulator cannot be reached, or that the page has a fault', async () => {
+    for (const fault of ['unreachable', null] as const) {
+      const { app, engine, EngineError } = await openWith(THREE), answer = later<never>();
+      engine.step.mockReturnValueOnce(answer.promise);
+      const done = app().step();
+      await settled();
+      app().newFile();
+      answer.reject(fault ? new EngineError(fault, 'No answer') : new TypeError('No answer'));
+      await done;
+      expect(app().notice).toMatchObject({ text: 'No answer', offline: fault ? true : undefined });
+    }
   });
 
   it('is named when the simulator stops during its run, and only then', async () => {

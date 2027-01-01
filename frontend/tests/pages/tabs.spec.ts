@@ -166,7 +166,7 @@ test('a program is renamed, before anything is typed too, and not to a name that
   await expect(tabs(page)).toHaveText(['mine.s', 'factorial.s', 'lab2.s']);
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
   await menu(page, 'Duplicate lab2.s');
-  await expect(tabs(page)).toHaveText(['mine.s', 'factorial.s', 'lab2.s', /^lab2(-2)?\.s$/]);
+  await expect(tabs(page)).toHaveText(['mine.s', 'factorial.s', 'lab2.s · empty', 'lab2.s']);
 });
 
 test('a long name leaves the program menu in the window', async ({ page }) => {

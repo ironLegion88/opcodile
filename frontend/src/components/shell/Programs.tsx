@@ -29,7 +29,8 @@ export default function Programs() {
   const doc = useStudio((s) => s.doc), fileName = useStudio((s) => s.fileName);
   const open = useStudio((s) => s.open), others = useStudio((s) => s.others), unsaved = useStudio((s) => s.unsaved);
   const { show, openExample, newFile, refresh } = useStudio.getState();
-  const option = ({ id, name, unsaved: lost }: (typeof open)[number]) => <option key={id} value={id}>{name}{lost && ' · not saved'}</option>;
+  const front = open.find((o) => o.id === doc)?.label ?? fileName;
+  const option = ({ id, label, unsaved: lost }: (typeof open)[number]) => <option key={id} value={id}>{label}{lost && ' · not saved'}</option>;
 
   // Only then: a page that always asks teaches people to press Leave
   const ask = unsaved.length > 0;
@@ -51,11 +52,11 @@ export default function Programs() {
           {others.length > 0 && <optgroup label="My programs">{others.map(option)}</optgroup>}
           <optgroup label="Examples">{examples.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}</optgroup>
         </select>
-        <span aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center pl-3 mono text-[13px] text-ink bg-paper rounded-lg truncate">{fileName}</span>
+        <span aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center pl-3 mono text-[13px] text-ink bg-paper rounded-lg truncate">{front}</span>
         <svg className="pointer-events-none absolute right-2.5 text-ink-3" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
       </label>
       {/* Two programs can have the same status line, so a screen reader hears which one is there now */}
-      <span aria-live="polite" className="sr-only">{fileName}</span>
+      <span aria-live="polite" className="sr-only">{front}</span>
       <div className="flex items-center">
         <button onClick={newFile} className={ICON_BUTTON} title="New empty program" aria-label="New empty program"><FilePlus size={17} strokeWidth={1.8} /></button>
         <ProgramMenu />

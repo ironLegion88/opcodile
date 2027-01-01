@@ -30,13 +30,13 @@ function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
   else document.getElementById(tabId(open[(to + open.length) % open.length].id))?.focus();
 }
 
-function Tab({ program: { id, name, unsaved } }: { program: Listed }) {
+function Tab({ program: { id, name, label, unsaved } }: { program: Listed }) {
   const on = useStudio((s) => s.doc === id), run = useStudio((s) => runOf(s, id)), paused = useStudio((s) => s.sim?.state === 'paused' && !s.stepping);
   return (
     <button role="tab" id={tabId(id)} aria-selected={on} aria-controls={on ? PANEL : undefined} tabIndex={on ? 0 : -1}
       onMouseDown={stay} onClick={() => { if (!on) useStudio.getState().show(id); }} onAuxClick={(e) => { if (e.button === 1) close(id); }}
       className={`relative shrink-0 h-10 pl-3 pr-1 flex items-center gap-1 mono text-[13px] whitespace-nowrap border-b-2 ${on ? 'border-control text-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink'}`}>
-      <span className="max-w-[260px] truncate">{name}</span>
+      <span className="max-w-[260px] truncate">{label}</span>
       {run && (
         <>
           <span className="sr-only">({run})</span>

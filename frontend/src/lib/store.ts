@@ -17,8 +17,11 @@ export type Theme = 'light' | 'dark';
 /** The choices for how many instructions a second autoStep() executes. */
 export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 
-/** A program in the list of all. `changed` is when it was last changed, or 0 for an example or an empty program as it came. */
-export interface Listed { id: DocId; name: string; unsaved: boolean; changed: number }
+/**
+ * A program in the list of all. `changed` is when it was last changed, or 0 for an example or an empty program as it came.
+ * `label` is its name, with what tells it apart if it is such a one and a program of the learner's has the same name.
+ */
+export interface Listed { id: DocId; name: string; label: string; unsaved: boolean; changed: number }
 
 /** A deleted program: whether it was in the editor, and the one that was deleted before it and can be brought back after it. */
 export interface Deleted extends Removed { front: boolean; before: Deleted | null }
@@ -157,6 +160,8 @@ export const engine = createEngine();
 
 /** Goes up when autoStep() begins and when something stops it, so that each call knows whether it is still wanted. */
 let walks = 0;
+/** Goes up when another program comes to the editor. */
+let visits = 0;
 /** The automatic step that the machine is at, or the last one. It never rejects. */
 let atStep: Promise<void> = Promise.resolve();
 let assembleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -235,7 +240,16 @@ export const useStudio = create<Store>((set, get) => {
     if (e instanceof EngineError && e.kind === 'stopped') return; // the engine's status says so already
     set({ notice: { kind: 'error', text: e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined } });
   };
-  const fail = (e: unknown) => { set({ busy: false }); report(e); };
+  /** Whether an answer is about one request only, and not about the simulator as a whole. */
+  const isRefusal = (e: unknown) => e instanceof EngineError && e.kind === 'refused';
+  /**
+   * For a command that begins now: reports what went wrong, unless the simulator refused something for a program that is no
+   * longer in the editor. An edit that gives the program another id does not count as leaving it.
+   */
+  const reporter = () => {
+    const { doc } = get(), visit = visits;
+    return (e: unknown) => { if (!isRefusal(e) || visit === visits || get().doc === doc) report(e); };
+  };
 
   const accept = (s: SimState) => {
     const before = get().sim;
@@ -309,7 +323,7 @@ export const useStudio = create<Store>((set, get) => {
    * if the program is there and still the one to run.
    */
   const startOver = async (): Promise<boolean> => {
-    const { doc } = get();
+    const { doc } = get(), tell = reporter();
     try {
       const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
       if (get().doc !== doc) return false;
@@ -318,7 +332,7 @@ export const useStudio = create<Store>((set, get) => {
       const s = await engine.reset();
       set({ loaded: null });
       accept(s);
-    } catch (e) { fail(e); }
+    } catch (e) { set({ busy: false }); tell(e); }
     return false;
   };
 
@@ -359,9 +373,13 @@ export const useStudio = create<Store>((set, get) => {
     }
   };
   const lists = () => {
-    const open = docs.open(), unsaved = docs.unsaved();
-    const listed = ({ id, name, changed }: Doc): Listed => ({ id, name, changed, unsaved: unsaved.some((u) => u.id === id) });
-    return { open: open.map(listed), others: docs.list().filter((d) => !open.some((o) => o.id === d.id)).map(listed), unsaved };
+    const open = docs.open(), unsaved = docs.unsaved(), others = docs.list().filter((d) => !open.some((o) => o.id === d.id));
+    const own = new Set([...open, ...others].filter((d) => !docs.isUnchanged(d.id)).map((d) => d.name.toLowerCase()));
+    const listed = ({ id, name, changed, origin }: Doc): Listed => {
+      const as = docs.isUnchanged(id) && own.has(name.toLowerCase()) ? (origin.kind === 'example' ? ' · original' : ' · empty') : '';
+      return { id, name, label: name + as, changed, unsaved: unsaved.some((u) => u.id === id) };
+    };
+    return { open: open.map(listed), others: others.map(listed), unsaved };
   };
 
   /** A program has gone on under another id. */
@@ -438,6 +456,7 @@ export const useStudio = create<Store>((set, get) => {
   const bring = async (): Promise<void> => {
     const { id, name, source, breakpoints } = newest(), before = get();
     if (id !== before.doc) {
+      visits++;
       if (assembleTimer) clearTimeout(assembleTimer); // it is for the other one
       const { assembled, assembledFor, problems, seed } = before;
       works.set(before.doc, { assembled, assembledFor, problems, seed, answeredFor });
@@ -474,7 +493,7 @@ export const useStudio = create<Store>((set, get) => {
   return {
     // As the page is made in advance: what the browser keeps comes with init()
     doc: '', fileName: isaOf().examples[0].file, source: isaOf().examples[0].source, own: false,
-    open: [{ id: '', name: isaOf().examples[0].file, unsaved: false, changed: 0 }], others: [], unsaved: [], deleted: null,
+    open: [{ id: '', name: isaOf().examples[0].file, label: isaOf().examples[0].file, unsaved: false, changed: 0 }], others: [], unsaved: [], deleted: null,
     assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
@@ -609,7 +628,11 @@ export const useStudio = create<Store>((set, get) => {
       try {
         for (;;) {
           source = get().source;
-          const r = await engine.assemble(source);
+          let r: AssembleResult;
+          try { r = await engine.assemble(source); } catch (e) {
+            if (isRefusal(e) && get().source !== source) continue; // the newest text has not been asked about yet
+            throw e;
+          }
           answeredFor = source;
           stuckOn.delete(source);
           if (get().source !== source) continue; // edited meanwhile, or another program: only the newest text counts
@@ -629,7 +652,7 @@ export const useStudio = create<Store>((set, get) => {
     })(),
 
     ensureLoaded: async () => {
-      const { loaded, seed, sim, doc } = get();
+      const { loaded, seed, sim, doc } = get(), tell = reporter();
       const outdated = sim?.state === 'loaded' && loaded?.seed !== seed; // a program that has begun keeps its seed to the end
       if (isLive(get()) && !outdated) return true;
       const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
@@ -640,13 +663,13 @@ export const useStudio = create<Store>((set, get) => {
         if (n && !get().notice?.offline) set({ notice: { kind: 'error', text: `Fix ${n === 1 ? 'the error' : `the ${n} errors`} in the editor before running.` } });
         return false;
       }
-      try { return await loadProgram(r, get().source); } catch (e) { fail(e); return false; }
+      try { return await loadProgram(r, get().source); } catch (e) { set({ busy: false }); tell(e); return false; }
     },
 
     // The shortcuts come here too, when the buttons are disabled
     step: async () => {
       if (get().busy || get().stepping || isRunning()) return;
-      const { notice } = get();
+      const { notice } = get(), tell = reporter();
       set({ busy: true });
       try {
         if (!(await get().ensureLoaded())) { set({ busy: false }); return; }
@@ -655,27 +678,28 @@ export const useStudio = create<Store>((set, get) => {
         if (st === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
         forgetHint(notice);
         accept(await engine.step());
-      } catch (e) { fail(e); }
+      } catch (e) { tell(e); }
       set({ busy: false });
     },
 
     stepBack: async () => {
       if (get().busy || get().stepping || !isLive(get()) || get().sim?.state === 'running') return;
+      const tell = reporter();
       set({ busy: true });
       try {
         const s = await engine.stepBack();
         if (!get().notice?.offline) set({ notice: null }); // it was about where the program had come to
         accept(s);
-      } catch (e) { fail(e); }
+      } catch (e) { tell(e); }
       set({ busy: false });
     },
 
     autoStep: async () => {
       if (get().busy || get().stepping || isRunning()) return;
-      const walk = ++walks, { notice } = get();
+      const walk = ++walks, { notice } = get(), tell = reporter();
       set({ busy: true });
       let ready = false;
-      try { ready = await readyToGoOn(); } catch (e) { report(e); }
+      try { ready = await readyToGoOn(); } catch (e) { tell(e); }
       set({ busy: false });
       if (!ready || walk !== walks || !isLive(get())) return; // edited, reset or replaced meanwhile
       forgetHint(notice);
@@ -685,7 +709,7 @@ export const useStudio = create<Store>((set, get) => {
       while (goesOn()) {
         const began = performance.now();
         if (get().sim?.state !== 'input_wait') {
-          atStep = engine.step().then(accept, (e) => { if (goesOn()) stopStepping(); report(e); });
+          atStep = engine.step().then(accept, (e) => { if (goesOn()) stopStepping(); tell(e); });
           await atStep;
           if (goesOn() && stopsHere()) stopStepping();
         }
@@ -704,7 +728,7 @@ export const useStudio = create<Store>((set, get) => {
 
     run: async () => {
       if (get().busy) return;
-      const { doc, notice } = get();
+      const { doc, notice } = get(), tell = reporter();
       if (get().stepping) await get().pause();
       if (get().doc !== doc) return;
       set({ busy: true });
@@ -718,7 +742,7 @@ export const useStudio = create<Store>((set, get) => {
           if (s && get().sim?.state === 'running') set({ sim: s }); // the run never started
           throw e;
         }
-      } catch (e) { fail(e); }
+      } catch (e) { tell(e); }
       set({ busy: false });
     },
 
@@ -731,7 +755,10 @@ export const useStudio = create<Store>((set, get) => {
         set({ busy: false });
         return;
       }
-      try { accept(await engine.pause()); } catch (e) { fail(e); }
+      try { accept(await engine.pause()); } catch (e) {
+        set({ busy: false });
+        if (!isRefusal(e) || !isAway(get())) report(e); // the run of a program that was left ends here too
+      }
     },
 
     reset: async () => {
@@ -741,10 +768,11 @@ export const useStudio = create<Store>((set, get) => {
 
     provideInput: async (value) => {
       if (!isLive(get())) return;
+      const tell = reporter();
       try {
         accept(await engine.input(value));
         if (get().stepping && stopsHere()) stopStepping(); // the input ended the syscall, without another step
-      } catch (e) { fail(e); }
+      } catch (e) { set({ busy: false }); tell(e); }
     },
 
     toggleBreakpoint: (line) => {
@@ -784,7 +812,7 @@ export const useStudio = create<Store>((set, get) => {
     openLink: async (p) => {
       const opened = docs.openAlone(p.get('example')!, get().isa), assembled = bring();
       if (!opened) return;
-      const { doc, source } = get(), here = () => get().doc === doc && get().source === source;
+      const { doc, source } = get(), tell = reporter(), here = () => get().doc === doc && get().source === source;
       const lost = () => { lostLink = { link: p, doc, source }; };
       set({ busy: true }); // the run controls wait until the program is in place
       try {
@@ -814,8 +842,8 @@ export const useStudio = create<Store>((set, get) => {
         if (tab && [...TABS, ...isaOf(get().isa).panels].some((t) => t.id === tab)) set({ inspector: tab });
         if (cur.state === 'input_wait') set({ inspector: 'console' });
       } catch (e) {
-        if (e instanceof EngineError && e.kind !== 'refused') lost();
-        report(e);
+        if (e instanceof EngineError && !isRefusal(e)) lost();
+        tell(e);
       } finally {
         set({ busy: false });
       }
