@@ -10,6 +10,7 @@ const text = (page: Page) => page.locator('.monaco-editor .view-lines');
 /** Code with three programs in the strip: mine.s, factorial.s and an empty one, which is in front. */
 async function three(page: Page, more = '') {
   await open(page, `/${more}`);
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); // the example of this first visit goes
   await write(page, 'mine.s', MINE);
   await open(page, `/${more}`);
   await programs(page).selectOption('factorial');
