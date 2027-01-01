@@ -1,0 +1,213 @@
+# Challenge format, version 1 (draft)
+
+A challenge is a task with tests: it says what a program finds in memory and registers, and what must be there when the program has ended. Opcodile runs the program and says in one sentence what is wrong, and on which line.
+
+Read this if you want to write a challenge. You need to know the assembly language, and no other programming. The format is a draft: until somebody who did not design it has written a challenge with this page alone, keys can still change.
+
+`backend/challenge.py` reads and checks challenges. The page, the command line and CI all use it, so they always agree.
+
+## An example
+
+`challenges/mips32/double/challenge.toml`:
+
+```toml
+format = 1
+id = "double"
+version = 1
+isa = "mips32"
+title = "Twice as much"
+topic = "Basics"
+level = "Start here"
+teaches = "An instruction can use the same register twice."
+brief = '''
+`$a0` holds a number. Leave twice that number in `$s0`.
+'''
+hints = ["Which instruction adds two registers?"]
+
+[[test]]
+name = "a small number"
+registers = { "$a0" = 21 }
+registers_after = { "$s0" = 42 }
+
+[[test]]
+name = "a negative number"
+hidden = true
+registers = { "$a0" = -3 }
+registers_after = { "$s0" = -6 }
+
+[[solution]]
+file = "solution.s"
+name = "One addition"
+```
+
+`solution.s`, beside it:
+
+```asm
+.text
+    addu  $s0, $a0, $a0
+```
+
+A learner who writes `addiu $s0, $a0, 21` passes the first test and reads for the second: "`$s0` is 18, expected -6."
+
+## Files
+
+```
+challenges/mips32/sets.toml       which challenges are listed together, and in what order
+challenges/mips32/double/
+    challenge.toml                the task
+    starter.s                     what the learner begins with
+    solution.s                    a program that passes; there can be several, each with a [[solution]]
+    wrong-sign.s                  optional: a program that must fail
+```
+
+The first line of a `wrong-*.s` is a comment that names the test it fails: `# fails: a negative number`. Write one for each mistake that you expect. It shows that your tests catch it.
+
+`sets.toml`:
+
+```
+format = 1
+retired = []                      # ids of challenges that are gone
+
+[[set]]
+id = "practice"
+title = "Practice"
+challenges = ["double"]
+```
+
+Each challenge is in exactly one set.
+
+`python tools/challenges.py try double my-program.s` says what the page would say about a program. `python tools/challenges.py check` checks every rule on this page, and `gen` writes the file that the pages read. Both need Python 3.11 or later and nothing else.
+
+## The task
+
+| Key | | Meaning |
+|---|---|---|
+| `format` | required | `1` |
+| `id` | required | the name of the folder: lower-case words of letters and digits joined by `-`. It is in links and in saved work, so it never changes and is never used again |
+| `version` | required | the challenge's own version, from 1. Raise it when the task, a test or a goal changes |
+| `isa` | required | the instruction set, which is the name of the folder above |
+| `title` | required | |
+| `topic` | required | one of those of the examples: `Basics`, `Procedures & stack`, `Memory & cache`, `Pipeline`, `Floating point`, `Console I/O` |
+| `level` | required | `Start here`, `Core` or `Deeper` |
+| `teaches` | required | the one idea, in one sentence. Learners see it after solving |
+| `brief` | required | the task: paragraphs, lines that begin with `- `, and code in backquotes. Nothing else is markup |
+| `hints` | | a list of texts, from general to specific |
+| `guide` | | the id of a guide on the Learn page |
+| `routine` | | a label. Every test then calls it. Without it, every test runs the program from its start |
+| `stop_after` | | the instructions after which a test is stopped, 20,000 or fewer |
+| `[timing]` | | the machine that cycles are counted on, with the keys of the simulator's configuration. What you leave out has its default |
+| `[[test]]` | required | one or more, the simplest first |
+| `[[goal]]` | | limits on what a test may cost |
+| `[[solution]]` | required | one or more: `file`, `name`, and optionally `about`, a text, and `show = "never"` if the page may show what it costs but not its text |
+
+A key that is not on this page is an error.
+
+**Solved** means that everything the file asks for is met. In version 1 that is every test and every goal.
+
+## A test
+
+| Key | Before the test |
+|---|---|
+| `name` | required, different for each test |
+| `hidden` | `true` shows only the name until the test fails. It is for teaching, not for secrets: everything the page has can be read |
+| `data` | blocks of memory by name. The simulator places them |
+| `labels` | values for labels in the learner's own data, such as an array that the starter reserves. A value has to fit before the next label |
+| `registers` | without `routine`: general registers by name |
+| `args` | with `routine`: the arguments in order, as many as go in registers |
+| `input` | the lines typed at the console |
+
+| Key | After it |
+|---|---|
+| `returns` | with `routine`: the value it returns |
+| `registers_after` | without `routine`: general registers by name |
+| `data_after` | blocks of `data`, by name |
+| `labels_after` | labels of the learner's own data |
+| `output` | everything the program printed |
+
+Every test needs at least one key of the second table.
+
+### Values
+
+- **In memory** a list is words, `"text"` is its ASCII characters and a zero byte, and `{ bytes = [1, 2] }` is bytes. `data` also takes `{ space = 32 }`, 32 bytes whose values nobody may count on. `labels` and `labels_after` also take a single number, which is one word.
+- **A word** is a number or an address: `"@numbers"` is where the block `numbers` begins, and `"@numbers+8"` is 8 bytes further. In registers, `args` and `returns` too.
+- **Numbers** are compared as 32 bits, so `-1` and `0xffffffff` are the same.
+- **`output`** is the whole text with every prompt, so the brief has to say exactly what to print. What the person typed is not part of it. Spaces at the end of a line and empty lines at the end do not count.
+
+`data.numbers = [1, 2, 3]` puts each block on a line of its own. `data = { numbers = [1, 2, 3] }` means the same, but a table in braces has to stand on one line.
+
+### Rules that hold without being written
+
+1. **A block keeps every byte that `data_after` does not name**, also the rest of a block of which it names only the beginning. A program may change its own labels as it likes.
+2. **Memory that belongs to nobody is not touched.** The 64 bytes before and behind each block are off limits for reading and writing, whatever is there. Reading to the end of a block's last word is allowed. What a system call reads is not checked: a text that is printed without its zero byte goes on with `Z`, so compare the `output`.
+3. **A general register that the test does not set holds a wrong value**, `0xbad…`, except the zero register and the stack, global and frame pointers. Nothing can count on a 0 there. Floating-point registers, `HI` and `LO` begin with 0.
+4. **A routine** returns, gives back the saved registers and the three pointers, and does not write at or above the stack pointer that it was given.
+5. **A program** ends with a system call or after its last line. Returning from it with `jr $ra` fails the test.
+6. **A result cannot stand in a register that ending a program needs.** `li $v0, 10` overwrites `$v0`, so `registers_after` refuses `$v0` and `$a0`.
+7. **An exception fails the test**, and so does a line of input that the program asks for and the test does not have, or that the program refuses. Lines that nobody reads are no mistake.
+8. **A test ends** after `stop_after` instructions, or when it has printed more than 100,000 characters.
+9. **Random numbers and the time are the same each time.** Random numbers start from the seed 0. The clock says 0 at the first look, and one millisecond more at each later one.
+
+## A goal
+
+`name`, the name of a `test`, and one or more of `instructions`, `cycles` and `stalls`, each the most that the test may take. `cycles` and `stalls` need `[timing]`.
+
+```toml
+format = 1
+id = "add-pairs"
+version = 1
+isa = "mips32"
+title = "No waiting"
+topic = "Pipeline"
+level = "Core"
+teaches = "An instruction that uses a loaded word right after the load waits for a cycle."
+brief = '''
+`pair(numbers)` adds two words in memory and returns the sum. Write it so that the pipeline never waits for a load.
+'''
+routine = "pair"
+
+[timing]
+forwarding = true
+
+[[test]]
+name = "3 and 4"
+data.numbers = [3, 4]
+args = ["@numbers"]
+returns = 7
+
+[[goal]]
+name = "No stalls"
+test = "3 and 4"
+stalls = 0
+
+[[solution]]
+file = "solution.s"
+name = "Something useful in between"
+```
+
+```asm
+.text
+pair:
+    lw    $t0, 0($a0)
+    lw    $t1, 4($a0)
+    move  $v0, $t0
+    addu  $v0, $v0, $t1
+    jr    $ra
+```
+
+There is no goal on cycles per instruction, because adding useless instructions lowers it.
+
+## What `check` refuses
+
+Besides what breaks a rule above:
+
+- a solution that fails a test or a goal, or that takes more than a quarter of `stop_after`. A solution of a challenge without `routine` runs twice, the second time with the lines added that end a program, so a goal on instructions has to leave room for them;
+- a starter that passes already;
+- a `wrong-*.s` that passes the test it names, or that does not run at all;
+- a challenge in no set or in two, an id in a set that does not exist, and an id that is in `retired`;
+- a generated file that is out of date. It has what each solution costs, measured and never typed.
+
+## Versions
+
+`format` changes when the meaning of an existing key does. Version 1 may gain optional keys, and such a key may make a required one optional in the files that use it. A file without new keys always keeps its meaning.
+
+`version` belongs to a challenge. Work that was solved at version 1 stays solved.

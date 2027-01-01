@@ -213,7 +213,7 @@ ends = true
 
 Some names mean something to the shared code:
 
-- **The register file `gpr`** holds the general registers. Every instruction set has one, and its `pointers` name the stack pointer. Its `calls`, an optional table, say how a routine is called: which registers carry the arguments and the results, which ones it has to give back besides the pointers, and how it returns.
+- **The register file `gpr`** holds the general registers. Every instruction set has one, and its `pointers` name the stack pointer. Its `calls`, an optional table, say how a routine is called: which registers carry the arguments and the results, which ones it has to give back besides the pointers, and how it returns. Challenges need it.
 - **`exit`**, the lines that end a program, and the keys of a system call **`ends`**, for one that does this, and **`reads`**, the registers that it reads besides the one with its number.
 - **The regions `text` and `stack`**: the Memory page shows the first as instructions, and opens the second where the stack pointer is.
 - **The classes** `load`, `store`, `branch` and `jump` decide how the pipeline model treats an instruction. A class must be one of those that the Profile page counts: these four, `alu`, `muldiv`, `fp`, `syscall` and `other`.
@@ -268,6 +268,7 @@ The timing model and the cache model need no code. They get the records, and the
 | `extraRegisters`, `panels` | the registers beside the PC, and tabs of the inspector for what only this machine has |
 | `language` | how the editor colours a program, and how a comment and a label look |
 | `examples`, `newFile` | programs; the first one is what a first visit shows |
+| `challenges`, `challengeSets` | tasks that the simulator checks, in the format of [`challenge-v1.md`](challenge-v1.md), and the sets that list them: written by `tools/challenges.py` from `challenges/<id>/`. Both can be empty |
 | `sampleWords` | the words that the Convert page disassembles at first |
 | `nothingPrinted`, `guides`, `questions`, `differences` | texts of the console and of the Learn page |
 
