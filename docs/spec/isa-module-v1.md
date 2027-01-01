@@ -223,7 +223,7 @@ Some names mean something to the shared code:
 
 Import the assembler and the machine inside these three methods: their files import the package for its tables.
 
-**The assembler** returns a dict that goes to the page as it is, `AssembleResult` in [`frontend/src/lib/types.ts`](../../frontend/src/lib/types.ts): the words, the data segment in hex, the line of each address, the entry point and the errors. An error has a `line` and a `message`, and the page shows both. There is no shared assembler yet; the one of MIPS32 is all its own.
+**The assembler** returns a dict that goes to the page as it is, `AssembleResult` in [`frontend/src/lib/types.ts`](../../frontend/src/lib/types.ts): the words, the data segment in hex, the line of each address, the address of each label in `symbols`, the entry point and the errors. An error has a `line` and a `message`, and the page shows both. There is no shared assembler yet; the one of MIPS32 is all its own.
 
 **The machine** inherits `MachineBase` from [`backend/machine.py`](../../backend/machine.py), which has the run loop, breakpoints and watchpoints, the timing configuration, the console's text and the page's view of memory. The comment on that class lists the attributes that `__init__` and `reset` have to set for it. The machine provides the rest:
 

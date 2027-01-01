@@ -129,6 +129,8 @@ export interface AssembleResult {
   errors: AsmProblem[];
   data_segment: string;
   address_map: Record<string, number>;
+  /** The address of each label. */
+  symbols?: Record<string, number>;
   /** The file of each address, when the program was assembled from several. */
   file_map?: Record<string, string>;
   /** Where execution starts: a global `main`, or null for the first instruction. */
