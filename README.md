@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/flask-3.1-000000?logo=flask&logoColor=white)
-![Next.js](https://img.shields.io/badge/next.js-15-000000?logo=nextdotjs&logoColor=white)
+![Next.js](https://img.shields.io/badge/next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
 
 <br>
@@ -93,7 +93,7 @@ Three things differ from MARS 4.5 on purpose. The app says so where each one com
 
 ## Quick start
 
-You need Node.js 20.6 or later (tested with Node 22).
+You need Node.js 20.9 or later (tested with Node 22).
 
 ```bash
 git clone https://github.com/ironLegion88/opcodile.git
@@ -204,7 +204,7 @@ npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http
 node scripts/copy-engine.mjs && node scripts/check-core.mjs   # the core in Pyodide vs the reference traces and CPython
 npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine.mjs   # the browser engine, in Chrome
 npm run lint
-npm run build                       # fails on type or lint errors too
+npm run build                       # fails on type errors too
 node --no-warnings scripts/check-site.mjs   # the built site, in Chrome: every example against CPython
 npm run test:pages                  # its pages, in Chrome: keyboard use, axe's accessibility rules, texts, appearance (on Linux)
 npx playwright install firefox webkit && npx playwright test --project=firefox --project=webkit   # the same in Firefox and WebKit, without texts and appearance
