@@ -4,7 +4,7 @@
 import type { ChallengeEntry, ChallengeSet } from '../challenge';
 
 export const CHALLENGE_SETS: readonly ChallengeSet[] = [
-  {"id": "practice", "title": "Practice", "challenges": ["add-three", "swap", "larger", "sum-array", "string-length", "one-too-many", "no-stalls"]},
+  {"id": "practice", "title": "Practice", "challenges": ["add-three", "swap", "larger", "sum-array", "string-length", "one-too-many", "read-and-add", "two-calls", "no-stalls"]},
 ];
 
 export const CHALLENGES: readonly ChallengeEntry[] = [
@@ -122,6 +122,47 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# $a0: address of the first word    $a1: how many words\n# Counts in $s0 how many of them are 0\n.text\n    move  $s0, $zero\n    move  $t0, $zero         # words looked at so far\nnext:\n    bgt   $t0, $a1, done\n    lw    $t1, 0($a0)\n    bne   $t1, $zero, skip\n    addiu $s0, $s0, 1\nskip:\n    addiu $a0, $a0, 4\n    addiu $t0, $t0, 1\n    b     next\ndone:\n",
     costs: [{"instructions": 27, "cycles": 45, "stalls": 10}, {"instructions": 27, "cycles": 45, "stalls": 10}],
+  },
+  {
+    spec: {
+      "format": 1,
+      "id": "read-and-add",
+      "version": 1,
+      "isa": "mips32",
+      "title": "Read and add",
+      "topic": "Console I/O",
+      "level": "Core",
+      "teaches": "A program reads and prints by asking the system: the number of the service goes in `$v0`, and a number that it reads comes back there.",
+      "brief": "Read two whole numbers from the console and print their sum, and nothing else.\n\nFor 5 and 7 the program prints `12`.\n",
+      "hints": ["Service 5 reads a whole number, and service 1 prints the one in `$a0`.", "Where is the first number after the second one has been read?"],
+      "guide": "console",
+      "test": [{"name": "5 and 7", "input": ["5", "7"], "output": "12"}, {"name": "a negative number", "hidden": true, "input": ["-20", "3"], "output": "-17"}],
+      "solution": [{"file": "solution.s", "name": "Keep the first number"}],
+    },
+    timing: null,
+    starter: "# Read two whole numbers and print their sum\n.text\n\n",
+    costs: [{"instructions": 8, "cycles": 12, "stalls": 0}],
+  },
+  {
+    spec: {
+      "format": 1,
+      "id": "two-calls",
+      "version": 1,
+      "isa": "mips32",
+      "title": "A routine that calls",
+      "topic": "Procedures & stack",
+      "level": "Core",
+      "teaches": "A call overwrites `$ra` and may overwrite the temporary and argument registers, so what is needed after it goes on the stack or in a saved register.",
+      "brief": "`square(x)` is given. Write `sum_of_squares(a, b)`, which returns a times a plus b times b and calls `square` for both.\n\n- The arguments come in `$a0` and `$a1`, and the result goes in `$v0`.\n- `square` may change `$t0`, `$t1` and `$a1`, and you leave it as it is.\n- Whoever calls your routine finds `$sp` and the registers `$s0` to `$s7` as they were.\n",
+      "hints": ["`jal square` puts a new address in `$ra`. Where does your routine return to after that?", "Which values do you still need after the first call? Put them where `square` does not write.", "Lower `$sp` first, then store, and raise it by as much before `jr $ra`."],
+      "guide": "calls",
+      "routine": "sum_of_squares",
+      "test": [{"name": "3 and 4", "args": [3, 4], "returns": 25}, {"name": "a negative number", "hidden": true, "args": [-2, 6], "returns": 40}],
+      "solution": [{"file": "solution.s", "name": "Everything on the stack"}, {"file": "saved.s", "name": "In saved registers"}],
+    },
+    timing: null,
+    starter: "# sum_of_squares(a, b) returns a times a plus b times b\n.text\nsum_of_squares:\n\n    jr    $ra\n\n# square(x) returns x times x. Like any routine it may change $t0, $t1 and $a1.\nsquare:\n    move  $t0, $a0\n    move  $a1, $a0\n    mul   $t1, $t0, $a1\n    move  $v0, $t1\n    jr    $ra\n",
+    costs: [{"instructions": 22, "cycles": 32, "stalls": 2}, {"instructions": 25, "cycles": 34, "stalls": 1}],
   },
   {
     spec: {

@@ -4,4 +4,4 @@ format = 1
 [[set]]
 id = "practice"
 title = "Practice"
-challenges = ["add-three", "swap", "larger", "sum-array", "string-length", "one-too-many", "no-stalls"]
+challenges = ["add-three", "swap", "larger", "sum-array", "string-length", "one-too-many", "read-and-add", "two-calls", "no-stalls"]

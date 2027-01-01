@@ -1,0 +1,41 @@
+format = 1
+id = "two-calls"
+version = 1
+isa = "mips32"
+title = "A routine that calls"
+topic = "Procedures & stack"
+level = "Core"
+teaches = "A call overwrites `$ra` and may overwrite the temporary and argument registers, so what is needed after it goes on the stack or in a saved register."
+brief = '''
+`square(x)` is given. Write `sum_of_squares(a, b)`, which returns a times a plus b times b and calls `square` for both.
+
+- The arguments come in `$a0` and `$a1`, and the result goes in `$v0`.
+- `square` may change `$t0`, `$t1` and `$a1`, and you leave it as it is.
+- Whoever calls your routine finds `$sp` and the registers `$s0` to `$s7` as they were.
+'''
+hints = [
+  "`jal square` puts a new address in `$ra`. Where does your routine return to after that?",
+  "Which values do you still need after the first call? Put them where `square` does not write.",
+  "Lower `$sp` first, then store, and raise it by as much before `jr $ra`.",
+]
+guide = "calls"
+routine = "sum_of_squares"
+
+[[test]]
+name = "3 and 4"
+args = [3, 4]
+returns = 25
+
+[[test]]
+name = "a negative number"
+hidden = true
+args = [-2, 6]
+returns = 40
+
+[[solution]]
+file = "solution.s"
+name = "Everything on the stack"
+
+[[solution]]
+file = "saved.s"
+name = "In saved registers"
