@@ -1,6 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
+import type { DocId } from './documents';
 import { createEngine, EngineError, type EngineStatus } from './engine';
 import { isaOf } from '@/isa';
 import type { Example } from '@/isa/types';
@@ -20,15 +21,15 @@ export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 /** A program as the browser keeps it. */
 interface Program { fileName: string; source: string; exampleId: string | null; breakpoints: number[] }
 
-/** What the machine was loaded with: the text, what the assembler made of it, and the `seed` and the `opened` of that moment. */
-interface Loaded { source: string; result: AssembleResult; seed: number | null; opened: number }
+/** What the machine was loaded with: whose program, its name and text, what the assembler made of it, and its seed. */
+export interface Loaded { doc: DocId; name: string; source: string; result: AssembleResult; seed: number | null }
 
 interface Store {
   fileName: string;
   source: string;
   exampleId: string | null;
-  /** Goes up when another program is opened, also one with the same text. An edit leaves it. */
-  opened: number;
+  /** Which program this is. Another one that is opened has another id, also with the same text; an edit leaves it. */
+  doc: DocId;
   /** The user's own program that another one has taken the place of, until it is brought back or let go. */
   replaced: Program | null;
 
@@ -132,16 +133,40 @@ let answeredFor: string | null = null;
 let stuckOn: string | null = null;
 export const isStuckOn = (source: string) => source === stuckOn;
 export const setStuckOn = (source: string) => { stuckOn = source; };
-/** A deep link that the engine stopped in the middle of. */
-let lostLink: URLSearchParams | null = null;
+/** A deep link that the engine stopped in the middle of, and the program that it had opened. */
+let lostLink: { link: URLSearchParams; doc: DocId; source: string } | null = null;
+/** How many programs have been opened. */
+let docs = 0;
+/** The program that the simulator was last asked to load, until it has answered. */
+let loading: DocId | null = null;
+/** The program that `assembled` is of. */
+let assembledDoc: DocId | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
 
 /** Whether the machine holds the program in the editor. After an edit it does not, until the program is loaded again. */
-export const isLive = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'opened'>): boolean =>
-  !!s.sim && s.sim.state !== 'idle' && !!s.loaded && s.loaded.source === s.source && s.loaded.opened === s.opened;
+export const isLive = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'doc'>): boolean =>
+  !!s.sim && s.sim.state !== 'idle' && !!s.loaded && s.loaded.source === s.source && s.loaded.doc === s.doc;
+
+/** Whether the machine is not at the program in the editor but at another one. An edited program is still the same. */
+const isAway = (s: Pick<Store, 'sim' | 'loaded' | 'doc'>): boolean => !!s.sim && s.sim.state !== 'idle' && !!s.loaded && s.loaded.doc !== s.doc;
+
+/** Where a run has come to, as the end of a sentence about its program; null if it has not begun. */
+const whereabouts = ({ state, steps }: SimState): string | null => ({
+  running: 'still running', paused: `paused at step ${steps ?? 0}`, input_wait: `waiting for input at step ${steps ?? 0}`,
+  finished: 'which has finished', error: 'which stopped with an error',
+} as Partial<Record<SimState['state'], string>>)[state] ?? null;
+
+/** Whether a run has begun and could still go on. */
+const isUnderWay = ({ state }: SimState) => state === 'running' || state === 'paused' || state === 'input_wait';
+
+/** What to say beside the numbers of a run while another program is in the editor; null if they are of this one. */
+export const otherRun = (s: Pick<Store, 'sim' | 'loaded' | 'doc'>): string | null => {
+  const where = isAway(s) ? whereabouts(s.sim!) : null;
+  return where && `The machine still holds ${s.loaded!.name}, ${where}.`;
+};
 
 /** The program to show beside the editor, as a text and the addresses of its lines: the one in the machine if it is live, otherwise the last one without errors. */
-export const shownProgram = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'opened' | 'assembled' | 'assembledFor'>): { source: string; result: AssembleResult | null } =>
+export const shownProgram = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'doc' | 'assembled' | 'assembledFor'>): { source: string; result: AssembleResult | null } =>
   isLive(s) ? s.loaded! : { source: s.assembledFor ?? '', result: s.assembled };
 
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
@@ -181,10 +206,9 @@ export const useStudio = create<Store>((set, get) => {
     const outputGrew = printed(s) > printed(before);
     // A paused state can carry a message too (the run's step limit); show each new one once.
     const fresh = s.error && s.error !== before?.error ? s.error : null;
+    set({ prev: before, ...machineOf(s), changeTick: get().changeTick + 1 });
+    if (isAway(get())) return; // what follows is for somebody who looks at this program
     set({
-      prev: before,
-      ...machineOf(s),
-      changeTick: get().changeTick + 1,
       consoleUnread: get().consoleUnread || (outputGrew && get().inspector !== 'console'),
       inspector: s.state === 'input_wait' ? 'console' : get().inspector,
       notice: s.state === 'error' && s.error ? { kind: 'error', text: s.error }
@@ -199,8 +223,9 @@ export const useStudio = create<Store>((set, get) => {
     return get().breakpoints.flatMap((l) => addressesForLine(result, l).slice(0, 1));
   };
 
+  /** Those of a program that is not in the machine wait until it is loaded. */
   const syncBreakpoints = async () => {
-    if (!get().assembled) return;
+    if (!get().assembled || isAway(get())) return;
     try { await engine.setBreakpoints(breakpointAddresses()); } catch { /* reported by the next call */ }
   };
 
@@ -219,8 +244,8 @@ export const useStudio = create<Store>((set, get) => {
       if (fresh) await restoreConfig();
       const s = await engine.state();
       set({ ...machineOf(s), prev: null, changeTick: get().changeTick + 1, loaded: s.state === 'idle' ? null : get().loaded });
-      const { source, exampleId } = get();
-      if (lostLink && examples().some((x) => x.id === lostLink?.get('example') && x.id === exampleId && x.source === source)) { await get().openLink(lostLink); return; }
+      const { source, doc } = get();
+      if (lostLink?.doc === doc && lostLink.source === source) { await get().openLink(lostLink.link); return; }
       if (isStuckOn(source)) {
         set({ notice: { kind: 'info', text: 'The simulator was assembling this program when it was stopped, so it has not tried again. Edit the program, or press Run to try once more.' } });
       } else if (source !== answeredFor) await get().assemble();
@@ -240,15 +265,20 @@ export const useStudio = create<Store>((set, get) => {
     return sim?.state === 'finished' || sim?.state === 'error' || (sim?.state === 'paused' && breakpointAddresses().includes(sim.pc));
   };
 
-  /** Puts the program at its start, or the machine if the program has errors. True if the program is there and still the one to run. */
+  /**
+   * Puts the program at its start, or the machine if it holds an earlier text of this program and this one has errors. True
+   * if the program is there and still the one to run.
+   */
   const startOver = async (): Promise<boolean> => {
-    const { opened } = get();
+    const { doc } = get();
     try {
       const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
-      if (get().opened !== opened) return false;
+      if (get().doc !== doc) return false;
       if (r) return await loadProgram(r, get().source);
-      accept(await engine.reset());
+      if (isAway(get())) return false;
+      const s = await engine.reset();
       set({ loaded: null });
+      accept(s);
     } catch (e) { fail(e); }
     return false;
   };
@@ -261,6 +291,12 @@ export const useStudio = create<Store>((set, get) => {
     return startOver();
   };
 
+  /** A run of a program that is no longer in the editor is being paused, and in nobody's way. */
+  const isRunning = () => get().sim?.state === 'running' && isLive(get());
+
+  /** Takes away a hint that was there when a command began, but not one that came with it. */
+  const forgetHint = (before: Store['notice']) => { if (before?.kind === 'info' && get().notice === before) set({ notice: null }); };
+
   /** After a change of the program: a run of the old one has nothing left to show. */
   const endOldRun = () => {
     stopStepping();
@@ -270,8 +306,14 @@ export const useStudio = create<Store>((set, get) => {
   /** The engine stopped or starts anew: the machine and its program are gone. */
   const forgetMachine = () => {
     if (get().stepping) stopStepping(); // one that waits for the simulator to start goes on waiting
-    if (get().sim) set({ sim: null, prev: null, loaded: null });
+    const { sim, loaded } = get();
+    if (!sim) return;
+    set({ sim: null, prev: null, loaded: null });
+    if (loaded && isUnderWay(sim)) set({ notice: { kind: 'info', text: `The simulator stopped, so the run of ${loaded.name} is over.` } });
   };
+
+  /** For a program that was not assembled: the last one that was may have been another. */
+  const forgetOtherLines = () => { if (assembledDoc !== get().doc) set({ assembled: null, assembledFor: null }); };
 
   const setReplaced = (replaced: Program | null) => {
     set({ replaced });
@@ -282,8 +324,8 @@ export const useStudio = create<Store>((set, get) => {
   const replaceWith = (next: Program) => {
     const present = programOf(get());
     if (isOwn(present) && present.source !== next.source) setReplaced(present);
-    stopStepping();
-    set({ ...programOf(next), seed: null, opened: get().opened + 1 });
+    set({ ...programOf(next), seed: null, doc: String(++docs) });
+    endOldRun();
   };
 
   /**
@@ -292,17 +334,22 @@ export const useStudio = create<Store>((set, get) => {
    */
   const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
     lostLink = null;
-    const { seed, opened } = get();
-    const s = await engine.load(r, seed);
-    const loaded: Loaded = { source, result: r, seed, opened };
-    set({ loaded, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
+    const { seed, doc, fileName: name } = get();
+    loading = doc;
+    const s = await engine.load(r, seed).finally(() => { loading = null; });
+    const loaded: Loaded = { doc, name, source, result: r, seed }, before = get(), { sim: old } = before;
+    set({ loaded, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, consoleUnread: false });
+    // One that had ended can be run again, but where one had been stopped is lost
+    const given = old && isUnderWay(old) && isAway(before) && before.loaded!.doc !== doc;
+    if (given) set({ notice: { kind: 'info', text: `The machine now holds ${name}. ${before.loaded!.name} was ${whereabouts(old)}.` } });
+    else if (doc === get().doc) set({ notice: null });
     await syncBreakpoints();
     return get().loaded === loaded && isLive(get());
   };
 
   return {
     ...programOfExample(isaOf().examples[0]),
-    opened: 0, replaced: null,
+    doc: '0', replaced: null,
     assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
@@ -334,8 +381,9 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     setSource: (text, lines) => {
-      const { breakpoints: before } = get();
+      const { breakpoints: before } = get(), live = isLive(get());
       set({ source: text, breakpoints: lines && lines.join() !== before.join() ? lines : before });
+      if (!live && isLive(get())) void syncBreakpoints(); // undone: those set meanwhile were for other lines
       saveDraft(get());
       if (assembleTimer) clearTimeout(assembleTimer);
       assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
@@ -348,14 +396,15 @@ export const useStudio = create<Store>((set, get) => {
       replaceWith(programOfExample(ex));
       set({ notice: null });
       saveDraft(get());
-      void get().assemble().then(() => get().reset());
+      // The output and the profile of a run that has begun stay until this program is run
+      const { doc, sim, loaded } = get(), keep = !!sim && !!whereabouts(sim) && loaded?.source !== ex.source;
+      void get().assemble().then(() => { if (!keep && get().doc === doc && loading !== doc && !isLive(get())) void get().reset(); });
     },
 
     newFile: () => {
       replaceWith({ fileName: NEW_NAME, source: isaOf(get().isa).newFile, exampleId: null, breakpoints: [] });
       saveDraft(get());
       void get().assemble();
-      endOldRun();
     },
 
     undoReplace: () => {
@@ -366,7 +415,6 @@ export const useStudio = create<Store>((set, get) => {
       set({ notice: null });
       saveDraft(get());
       void get().assemble();
-      endOldRun();
     },
     forgetReplaced: () => setReplaced(null),
 
@@ -378,13 +426,17 @@ export const useStudio = create<Store>((set, get) => {
           const r = await engine.assemble(source);
           answeredFor = source;
           stuckOn = null;
-          if (get().source !== source) continue; // edited meanwhile: only the newest text counts
-          set({ assembled: r.errors.length ? get().assembled : r, assembledFor: r.errors.length ? get().assembledFor : source, problems: r.errors });
+          if (get().source !== source) continue; // edited meanwhile, or another program: only the newest text counts
+          set({ problems: r.errors });
+          if (r.errors.length) forgetOtherLines();
+          else set({ assembled: r, assembledFor: source });
+          assembledDoc = get().doc;
           return r.errors.length ? null : r;
         }
       } catch (e) {
         // Problems of an older text say nothing about this one
         if (!unreachable(e)) set({ problems: [] });
+        forgetOtherLines();
         if (e instanceof EngineError && e.begun) stuckOn = source;
         report(e);
         return null;
@@ -394,11 +446,11 @@ export const useStudio = create<Store>((set, get) => {
     })(),
 
     ensureLoaded: async () => {
-      const { loaded, seed, sim, opened } = get();
+      const { loaded, seed, sim, doc } = get();
       const outdated = sim?.state === 'loaded' && loaded?.seed !== seed; // a program that has begun keeps its seed to the end
       if (isLive(get()) && !outdated) return true;
       const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
-      if (get().opened !== opened) return false;
+      if (get().doc !== doc) return false;
       if (!r) {
         // Without problems to point at, assemble() has already said what went wrong
         const n = get().problems.length;
@@ -410,14 +462,15 @@ export const useStudio = create<Store>((set, get) => {
 
     // The shortcuts come here too, when the buttons are disabled
     step: async () => {
-      if (get().busy || get().stepping || get().sim?.state === 'running') return;
+      if (get().busy || get().stepping || isRunning()) return;
+      const { notice } = get();
       set({ busy: true });
       try {
         if (!(await get().ensureLoaded())) { set({ busy: false }); return; }
         const st = get().sim?.state;
         if (st === 'finished' || st === 'error') { set({ busy: false, notice: { kind: 'info', text: 'The program has ended. Reset to run it again, or step back to look around.' } }); return; }
         if (st === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
-        if (get().notice?.kind === 'info') set({ notice: null });
+        forgetHint(notice);
         accept(await engine.step());
       } catch (e) { fail(e); }
       set({ busy: false });
@@ -435,14 +488,15 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     autoStep: async () => {
-      if (get().busy || get().stepping || get().sim?.state === 'running') return;
-      const walk = ++walks;
+      if (get().busy || get().stepping || isRunning()) return;
+      const walk = ++walks, { notice } = get();
       set({ busy: true });
       let ready = false;
       try { ready = await readyToGoOn(); } catch (e) { report(e); }
       set({ busy: false });
       if (!ready || walk !== walks || !isLive(get())) return; // edited, reset or replaced meanwhile
-      set({ stepping: true, notice: get().notice?.kind === 'info' ? null : get().notice });
+      forgetHint(notice);
+      set({ stepping: true });
       if (get().sim?.state === 'input_wait') set({ inspector: 'console' });
       const goesOn = () => get().stepping && walk === walks;
       while (goesOn()) {
@@ -467,13 +521,16 @@ export const useStudio = create<Store>((set, get) => {
 
     run: async () => {
       if (get().busy) return;
+      const { doc, notice } = get();
       if (get().stepping) await get().pause();
+      if (get().doc !== doc) return;
       set({ busy: true });
       try {
         if (!(await readyToGoOn())) { set({ busy: false }); return; }
         if (get().sim?.state === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
         const s = get().sim;
-        if (s) set({ sim: { ...s, state: 'running', error: null }, notice: get().notice?.kind === 'info' ? null : get().notice });
+        forgetHint(notice);
+        if (s) set({ sim: { ...s, state: 'running', error: null } });
         try { await engine.run(); } catch (e) {
           if (s && get().sim?.state === 'running') set({ sim: s }); // the run never started
           throw e;
@@ -500,6 +557,7 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     provideInput: async (value) => {
+      if (!isLive(get())) return;
       try {
         accept(await engine.input(value));
         if (get().stepping && stopsHere()) stopStepping(); // the input ended the syscall, without another step
@@ -543,12 +601,14 @@ export const useStudio = create<Store>((set, get) => {
       const ex = examples().find((e) => e.id === p.get('example'));
       if (!ex) return;
       replaceWith(programOfExample(ex));
+      const { doc } = get(), here = () => get().doc === doc && get().source === ex.source;
+      const lost = () => { lostLink = { link: p, doc, source: ex.source }; };
       set({ busy: true }); // the run controls wait until the program is in place
       try {
         const r = await get().assemble();
-        if (!r) { lostLink = p; return; }
-        if (get().source !== ex.source) return;
-        await loadProgram(r, ex.source);
+        if (!here()) return; // edited, or another program was opened
+        if (!r) { lost(); return; }
+        if (!(await loadProgram(r, ex.source))) return;
         const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
         const target = Math.min(5000, Math.max(0, Math.floor(Number(p.get('step') ?? 0)) || 0));
@@ -563,14 +623,14 @@ export const useStudio = create<Store>((set, get) => {
             cur = await engine.step(target - (cur.steps ?? 0));
             if (cur.steps === before.steps) break;
           }
-          if (!isLive(get()) || get().source !== ex.source) return; // edited, or another program was opened
+          if (!isLive(get()) || !here()) return;
           set({ prev: before, ...machineOf(cur), changeTick: get().changeTick + 1 });
         }
         const tab = p.get('tab');
         if (tab && [...TABS, ...isaOf(get().isa).panels].some((t) => t.id === tab)) set({ inspector: tab });
         if (cur.state === 'input_wait') set({ inspector: 'console' });
       } catch (e) {
-        if (e instanceof EngineError && e.kind !== 'refused') lostLink = p;
+        if (e instanceof EngineError && e.kind !== 'refused') lost();
         report(e);
       } finally {
         set({ busy: false });
