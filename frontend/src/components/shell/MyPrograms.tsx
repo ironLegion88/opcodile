@@ -119,7 +119,7 @@ function Rows({ order, onRename, close }: { order: string[]; onRename: RenameHan
                 <button onClick={() => { close(); useStudio.getState().show(id); }} aria-label={`Open ${name}`} className={DIALOG_BUTTON}>Open</button>
                 <button onClick={() => onRename({ id, name })} title="Rename" aria-label={`Rename ${name}`} className={ICON}><Pencil size={16} strokeWidth={1.8} /></button>
                 <button onClick={() => downloadProgram(name, sourceOf(id))} title="Download" aria-label={`Download ${name}`} className={ICON}><Download size={16} strokeWidth={1.8} /></button>
-                <button data-delete={id} onClick={() => remove(id, at)} title="Delete" aria-label={`Delete ${name}`} className={ICON}><Trash2 size={16} strokeWidth={1.8} /></button>
+                <button data-delete={id} onClick={() => remove(id, at)} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); /* a held key would delete row after row */ }} title="Delete" aria-label={`Delete ${name}`} className={ICON}><Trash2 size={16} strokeWidth={1.8} /></button>
               </span>
             </li>
           ))}

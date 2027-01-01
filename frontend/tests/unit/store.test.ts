@@ -279,6 +279,27 @@ describe('several programs', () => {
     expect(app()).toMatchObject({ deleted: null, others: [] });
   });
 
+  it('brings back all that were deleted, the last one first', async () => {
+    const { app } = await openWith(THREE), first = app().doc;
+    app().newFile();
+    app().setSource('second');
+    const second = app().doc;
+    app().remove(first);
+    app().remove(second);
+    expect(app().others).toEqual([]);
+    app().undoDelete();
+    expect(app()).toMatchObject({ doc: second, source: 'second', deleted: { doc: { id: first } } });
+    app().undoDelete();
+    expect(app()).toMatchObject({ doc: second, others: [{ name: 'test.s' }], deleted: null });
+    expect(stored(first)).toMatchObject({ source: THREE });
+    expect(stored(first)).not.toHaveProperty('before');
+    app().remove(first);
+    app().remove(second);
+    app().forgetDeleted();
+    app().undoDelete();
+    expect(app()).toMatchObject({ others: [], deleted: null });
+  });
+
   it('says once that a closed program is not gone, when nothing else is being said', async () => {
     const { app, engine } = await openWith(THREE), mine = app().doc;
     app().newFile();
@@ -595,6 +616,57 @@ describe('a program in two browser tabs', () => {
     expect(first.app()).toMatchObject({ fileName: 'test-2.s', unsaved: [], deleted: { doc: { id: other } } });
     expect(stored(first.app().doc)).toMatchObject({ name: 'test-2.s' });
     expect(first.app().notice?.text).toContain('Your text is now test-2.s');
+  });
+
+  it('is told to be two programs when the deletion of the one in the editor makes room, open or not', async () => {
+    for (const shut of [false, true]) {
+      storage = new FakeStorage();
+      vi.stubGlobal('localStorage', storage);
+      const { first, second } = await both(), id = first.app().doc;
+      storage.room = storage.used + 20;
+      first.app().setSource('x'.repeat(THREE.length + 300));
+      storage.room = Infinity;
+      second.app().setSource('theirs');
+      storage.room = storage.used;
+      first.app().newFile();
+      if (shut) first.app().close(id);
+      storage.room = Infinity;
+      first.app().openExample(EXAMPLES[1].id);
+      first.app().remove();
+      expect(first.app().notice?.text).toBe(`test.s was changed in another browser tab too. Your text is now test-2.s, and the other one is ${shut ? 'kept too' : 'open beside it'}.`);
+    }
+  });
+
+  it('is gone in both when all work is deleted in one, and is not stored again', async () => {
+    const { first, second } = await both(), cleared = { key: 'opcodile.cleared.v1' };
+    await second.app().step();
+    second.engine.report({ output: 'secret' });
+    second.app().duplicate();
+    second.app().remove();
+    await first.app().removeAll();
+    inTab(second);
+    second.page.visibilityState = 'hidden';
+    second.tell('storage', cleared);
+    expect(second.app().own).toBe(true);
+    second.page.visibilityState = 'visible';
+    second.tell('visibilitychange');
+    await settled();
+    expect(second.app()).toMatchObject({ fileName: 'untitled.s', own: false, others: [], deleted: null, loaded: null, sim: { state: 'idle', output: '' } });
+    second.app().toggleBreakpoint(1);
+    expect([...storage.entries.values()].join()).not.toMatch(/first|third/);
+    // What is written afterwards is no older work
+    second.app().setSource('new');
+    first.tell('storage', { key: DOC + second.app().doc });
+    second.tell('storage', cleared);
+    expect(second.app().source).toBe('new');
+    const third = await open();
+    expect(third.app().source).toBe('new');
+    third.app().setSource('newer');
+    third.tell('visibilitychange'); // all work was deleted before this one was opened
+    expect(third.app().source).toBe('newer');
+    await first.app().removeAll();
+    third.tell('storage', cleared); // one that is looked at does not wait
+    expect(third.app()).toMatchObject({ fileName: 'untitled.s', own: false });
   });
 
   it('is up to date also if another one was in front', async () => {
@@ -1463,6 +1535,7 @@ describe('another program in the editor than in the machine', () => {
     await app().reset();
     app().newFile();
     expect(otherRun(app())).toBeNull();
+    expect(otherRun(app(), true)).toBe('The machine still holds test.s, which has not run yet.'); // its data is in memory
     for (const [state, text] of [['input_wait', 'waiting for input at step 2'], ['finished', 'which has finished'], ['error', 'which stopped with an error']] as const) {
       engine.report({ state, steps: 2 });
       expect(otherRun(app())).toBe(`The machine still holds test.s, ${text}.`);

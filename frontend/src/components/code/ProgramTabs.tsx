@@ -26,7 +26,7 @@ function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
   const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: open.length - 1 }[e.key];
   if (at < 0 || (to === undefined && e.key !== 'Delete')) return;
   e.preventDefault();
-  if (to === undefined) close(open[at].id);
+  if (to === undefined) { if (!e.repeat) close(open[at].id); } // a held key would close one after another
   else document.getElementById(tabId(open[(to + open.length) % open.length].id))?.focus();
 }
 

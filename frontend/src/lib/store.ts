@@ -20,6 +20,9 @@ export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 /** A program in the list of all. `changed` is when it was last changed, or 0 for an example or an empty program as it came. */
 export interface Listed { id: DocId; name: string; unsaved: boolean; changed: number }
 
+/** A deleted program: whether it was in the editor, and the one that was deleted before it and can be brought back after it. */
+export interface Deleted extends Removed { front: boolean; before: Deleted | null }
+
 /** What the assembler made of a program, and its seed: kept while another one is in the editor, and not stored. */
 interface Work {
   /** The last result without errors, and the text that it is of. */
@@ -48,8 +51,8 @@ interface Store {
   others: Listed[];
   /** The programs whose last change the browser did not take. */
   unsaved: ReturnType<Documents['unsaved']>;
-  /** The program that was deleted last, until it is brought back or let go, and whether it was in the editor. */
-  deleted: (Removed & { front: boolean }) | null;
+  /** The program that was deleted last, until it is brought back or let go. */
+  deleted: Deleted | null;
 
   assembled: AssembleResult | null;
   assembledFor: string | null;
@@ -97,7 +100,9 @@ interface Store {
   close: (id?: DocId) => void;
   /** Deletes a program from the browser, or the one in the editor; undoDelete() brings it back. */
   remove: (id?: DocId) => void;
+  /** Brings back the program that was deleted last; again, the one before it. */
   undoDelete: () => void;
+  /** Lets all deleted programs go. */
   forgetDeleted: () => void;
   /** Deletes all programs from the browser, and what the machine has of one. Settings stay. */
   removeAll: () => Promise<void>;
@@ -186,9 +191,12 @@ const whereabouts = ({ state, steps }: SimState): string | null => ({
 /** Whether a run has begun and could still go on. */
 const isUnderWay = ({ state }: SimState) => state === 'running' || state === 'paused' || state === 'input_wait';
 
-/** What to say beside the numbers of a run while another program is in the editor; null if they are of this one. */
-export const otherRun = (s: Pick<Store, 'sim' | 'loaded' | 'doc'>): string | null => {
-  const where = isAway(s) ? whereabouts(s.sim!) : null;
+/**
+ * What to say beside the numbers of a run while another program is in the editor; null if they are of this one. A program
+ * that is only loaded has no numbers yet, but it has `data` in memory.
+ */
+export const otherRun = (s: Pick<Store, 'sim' | 'loaded' | 'doc'>, data = false): string | null => {
+  const where = isAway(s) ? whereabouts(s.sim!) ?? (data ? 'which has not run yet' : null) : null;
   return where && `The machine still holds ${s.loaded!.name}, ${where}.`;
 };
 
@@ -365,13 +373,17 @@ export const useStudio = create<Store>((set, get) => {
     set({ doc: doc === was ? id : doc, loaded: loaded?.doc === was ? { ...loaded, doc: id } : loaded });
   };
 
-  const sayTwo = (was: string, now: string) => set({ notice: { kind: 'info', text: `${was} was changed in another browser tab too. Your text is now ${now}, and the other one is open beside it.` } });
+  /** `other` is the id that the text of the other browser tab has. */
+  const sayTwo = (was: string, now: string, other: DocId) => {
+    const where = docs.open().some((d) => d.id === other) ? 'open beside it' : 'kept too';
+    set({ notice: { kind: 'info', text: `${was} was changed in another browser tab too. Your text is now ${now}, and the other one is ${where}.` } });
+  };
 
   /** What the page shows after a change of the program in the editor. */
   const changed = (was: DocId, { id, saved }: Kept) => {
     follow(was, id);
     const { name } = docs.get(id)!, { fileName, loaded, open, own } = get();
-    if (saved === 'changed-elsewhere') sayTwo(fileName, name);
+    if (saved === 'changed-elsewhere') sayTwo(fileName, name, was);
     // Not at every key: the list reads all programs
     const known = open.find((o) => o.id === id);
     if (own === docs.isUnchanged(id) || known?.name !== name || known.unsaved !== (saved === 'full' || saved === 'refused')) {
@@ -386,9 +398,24 @@ export const useStudio = create<Store>((set, get) => {
     endOldRun();
   };
 
+  /** After all programs were deleted: nothing of them stays in the page or in the machine. */
+  const forgetAll = async () => {
+    works.clear();
+    leaveLink();
+    set({ deleted: null });
+    void bring();
+    if (!get().loaded) return;
+    try {
+      const s = await engine.reset();
+      set({ loaded: null });
+      accept(s);
+    } catch (e) { report(e); }
+  };
+
   /** Shows what other browser tabs have made of the programs. One that nobody sees does so when it is looked at again. */
   const catchUp = () => {
     if (document.visibilityState === 'hidden') return;
+    if (docs.clearedElsewhere()) { void forgetAll(); return; }
     const { doc, source: before, loaded } = get(), taken = docs.catchUp().includes(doc);
     set(lists());
     if (!taken) return;
@@ -525,7 +552,7 @@ export const useStudio = create<Store>((set, get) => {
         follow(id, kept.id);
         const { loaded } = get(), { name: now } = docs.get(kept.id)!;
         set({ loaded: loaded?.doc === kept.id ? { ...loaded, name: now } : loaded, ...lists() });
-        if (kept.saved === 'changed-elsewhere') sayTwo(before!, now);
+        if (kept.saved === 'changed-elsewhere') sayTwo(before!, now, id);
       }
       return null;
     },
@@ -537,7 +564,7 @@ export const useStudio = create<Store>((set, get) => {
       void bring();
       if (!doc) return;
       // Another browser tab has deleted it, and its text was only here
-      if (!docs.list().some((d) => d.id === id)) { set({ deleted: { doc, versions: [], front } }); return; }
+      if (!docs.list().some((d) => d.id === id)) { set({ deleted: { doc, versions: [], front, before: get().deleted } }); return; }
       if (get().notice || safeGet(CLOSED_KEY)) return;
       safeSet(CLOSED_KEY, 'yes');
       set({ notice: { kind: 'info', text: `${doc.name} is closed, not deleted: it is still under My programs.` } });
@@ -546,20 +573,24 @@ export const useStudio = create<Store>((set, get) => {
     remove: (id = get().doc) => {
       const front = id === get().doc, own = !docs.isUnchanged(id), name = docs.get(id)?.name, deleted = docs.remove(id);
       // There is room now
+      const names = new Map(docs.unsaved().map((u) => [u.id, u.name]));
+      let twice: [was: string, now: string, other: DocId] | null = null;
       for (const kept of docs.saveUnsaved()) {
-        if (kept.was === get().doc) changed(kept.was, kept);
-        else follow(kept.was, kept.id);
+        if (kept.was === get().doc) { changed(kept.was, kept); continue; }
+        follow(kept.was, kept.id);
+        if (kept.saved === 'changed-elsewhere') twice = [names.get(kept.was)!, docs.get(kept.id)!.name, kept.was];
       }
       leaveLink();
-      void bring();
-      if (deleted) set({ deleted: { ...deleted, front } });
+      void bring(); // takes the notices of the program away that was there
+      if (twice) sayTwo(...twice);
+      if (deleted) set({ deleted: { ...deleted, front, before: get().deleted } });
       else if (own && name) set({ notice: { kind: 'info', text: `${name} was changed in another browser tab, so it is closed here and not deleted.` } });
     },
     undoDelete: () => {
       const { deleted } = get();
       if (!deleted) return;
-      const { id } = docs.restore(deleted);
-      set({ deleted: null });
+      const { id } = docs.restore({ doc: deleted.doc, versions: deleted.versions });
+      set({ deleted: deleted.before });
       if (!deleted.front) { set(lists()); return; }
       docs.show(id);
       void bring();
@@ -568,16 +599,7 @@ export const useStudio = create<Store>((set, get) => {
 
     removeAll: async () => {
       docs.removeAll();
-      works.clear();
-      leaveLink();
-      set({ deleted: null });
-      void bring();
-      if (!get().loaded) return;
-      try {
-        const s = await engine.reset();
-        set({ loaded: null });
-        accept(s);
-      } catch (e) { report(e); }
+      await forgetAll();
     },
 
     refresh: () => set(lists()),
