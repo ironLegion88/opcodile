@@ -150,6 +150,15 @@ export default function CodeEditor() {
     const unused = editor.getModel(); // the wrapper always makes an empty model
     showProgram(editor, monaco);
     unused?.dispose();
+    // The list of errors takes its room from the editor: the line that somebody is typing must not end up behind it
+    let { height } = editor.getLayoutInfo();
+    editor.onDidLayoutChange((now) => {
+      const before = height, line = editor.getPosition()?.lineNumber;
+      height = now.height;
+      if (!line || height >= before || !editor.hasTextFocus()) return;
+      const top = editor.getTopForLineNumber(line) - editor.getScrollTop();
+      if (top >= 0 && top < before) editor.revealLine(line, monaco.editor.ScrollType.Immediate);
+    });
     editor.onMouseDown((e) => {
       const t = e.target.type;
       if ((t === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || t === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS) && e.target.position) {
