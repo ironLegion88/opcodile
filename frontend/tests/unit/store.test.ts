@@ -357,6 +357,26 @@ describe('several programs', () => {
     expect(app()).toMatchObject({ fileName: 'lab2.s', loaded: { name: 'first.s' }, open: [{ name: 'first.s' }, { name: 'lab2.s' }] });
   });
 
+  it('says which one is the original while a changed copy has the same name', async () => {
+    const { app } = await open(), file = EXAMPLES[0].file, labels = () => [...app().open, ...app().others].map((p) => p.label);
+    expect(labels()).toEqual([file]);
+    app().setSource('changed');
+    expect(labels()).toEqual([file]);
+    app().openExample(EXAMPLES[0].id);
+    expect(labels()).toEqual([file, `${file} · original`]);
+    const copy = app().open[0].id;
+    app().close(copy); // it is still under My programs
+    expect(labels()).toEqual([`${file} · original`, file]);
+    app().rename(copy, 'mine.s');
+    expect(labels()).toEqual([file, 'mine.s']);
+    app().newFile();
+    app().setSource('more');
+    app().newFile();
+    expect(labels()).toEqual([file, 'untitled.s', 'untitled.s · empty', 'mine.s']);
+    app().setSource('even more');
+    expect(labels()).toEqual([file, 'untitled.s', 'untitled-2.s', 'mine.s']);
+  });
+
   it('opens a new one beside one that only has another name', async () => {
     const { app } = await open();
     app().newFile();

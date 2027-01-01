@@ -17,8 +17,11 @@ export type Theme = 'light' | 'dark';
 /** The choices for how many instructions a second autoStep() executes. */
 export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 
-/** A program in the list of all. `changed` is when it was last changed, or 0 for an example or an empty program as it came. */
-export interface Listed { id: DocId; name: string; unsaved: boolean; changed: number }
+/**
+ * A program in the list of all. `changed` is when it was last changed, or 0 for an example or an empty program as it came.
+ * `label` is its name, with what tells it apart if it is such a one and a program of the learner's has the same name.
+ */
+export interface Listed { id: DocId; name: string; label: string; unsaved: boolean; changed: number }
 
 /** A deleted program: whether it was in the editor, and the one that was deleted before it and can be brought back after it. */
 export interface Deleted extends Removed { front: boolean; before: Deleted | null }
@@ -370,9 +373,13 @@ export const useStudio = create<Store>((set, get) => {
     }
   };
   const lists = () => {
-    const open = docs.open(), unsaved = docs.unsaved();
-    const listed = ({ id, name, changed }: Doc): Listed => ({ id, name, changed, unsaved: unsaved.some((u) => u.id === id) });
-    return { open: open.map(listed), others: docs.list().filter((d) => !open.some((o) => o.id === d.id)).map(listed), unsaved };
+    const open = docs.open(), unsaved = docs.unsaved(), others = docs.list().filter((d) => !open.some((o) => o.id === d.id));
+    const own = new Set([...open, ...others].filter((d) => !docs.isUnchanged(d.id)).map((d) => d.name.toLowerCase()));
+    const listed = ({ id, name, changed, origin }: Doc): Listed => {
+      const as = docs.isUnchanged(id) && own.has(name.toLowerCase()) ? (origin.kind === 'example' ? ' · original' : ' · empty') : '';
+      return { id, name, label: name + as, changed, unsaved: unsaved.some((u) => u.id === id) };
+    };
+    return { open: open.map(listed), others: others.map(listed), unsaved };
   };
 
   /** A program has gone on under another id. */
@@ -486,7 +493,7 @@ export const useStudio = create<Store>((set, get) => {
   return {
     // As the page is made in advance: what the browser keeps comes with init()
     doc: '', fileName: isaOf().examples[0].file, source: isaOf().examples[0].source, own: false,
-    open: [{ id: '', name: isaOf().examples[0].file, unsaved: false, changed: 0 }], others: [], unsaved: [], deleted: null,
+    open: [{ id: '', name: isaOf().examples[0].file, label: isaOf().examples[0].file, unsaved: false, changed: 0 }], others: [], unsaved: [], deleted: null,
     assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
