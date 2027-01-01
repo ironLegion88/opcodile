@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Ellipsis, FilePlus, X } from 'lucide-react';
 import { downloadProgram } from '@/lib/download';
 import { useIsa, useStudio } from '@/lib/store';
+import { DIALOG, DIALOG_BUTTON, MyPrograms, RenameDialog, type ListHandle, type RenameHandle } from './MyPrograms';
 import { focusContent, Notice, NOTICE_BUTTON } from './Notice';
 
 const ICON_BUTTON = 'h-9 w-9 shrink-0 grid place-items-center rounded-lg text-ink-2 hover:bg-figure hover:text-ink';
@@ -65,9 +66,10 @@ export default function Programs() {
 
 function ProgramMenu() {
   const fileName = useStudio((s) => s.fileName), own = useStudio((s) => s.own);
-  const { close, remove } = useStudio.getState();
+  const { close, duplicate, remove } = useStudio.getState();
   const [shown, setShown] = useState(false);
   const area = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), dialog = useRef<HTMLDialogElement>(null);
+  const rename = useRef<RenameHandle>(null), list = useRef<ListHandle>(null);
   const items = () => [...area.current!.querySelectorAll<HTMLElement>('[role=menuitem]')];
   const leave = () => { setShown(false); button.current?.focus(); };
 
@@ -96,21 +98,26 @@ function ProgramMenu() {
       </button>
       {shown && (
         <div role="menu" aria-label="Program menu" onKeyDown={onKeyDown} onMouseDown={stay} className="absolute z-40 top-full right-0 mt-1 p-1 rounded-lg border border-edge bg-sheet">
+          {item(`Rename ${fileName}…`, () => rename.current!.ask({ id: useStudio.getState().doc, name: fileName }))}
+          {item(`Duplicate ${fileName}`, duplicate)}
           {item(`Download ${fileName}`, saveHere)}
-          {item(`Close ${fileName}`, close)}
-          {item(`Delete ${fileName}`, remove, !own)}
+          {item(`Close ${fileName}`, () => close())}
+          {item(`Delete ${fileName}`, () => remove(), !own)}
           <div role="separator" className="my-1 border-t border-rule" />
+          {item('My programs…', () => list.current!.open())}
           {item('Delete my work from this browser…', () => dialog.current?.showModal())}
         </div>
       )}
-      <dialog ref={dialog} aria-labelledby="delete-all-h" className="m-auto max-w-[440px] w-[calc(100vw-32px)] p-5 rounded-lg border border-edge bg-paper text-ink backdrop:bg-ink/40">
+      <dialog ref={dialog} aria-labelledby="delete-all-h" className={`${DIALOG} max-w-[440px]`}>
         <h2 id="delete-all-h" className="m-0 text-[17px] font-bold">Delete your work from this browser?</h2>
         <p className="mt-2 mb-4 text-[14px] text-ink-2">All programs that you have written or changed here are deleted, with their earlier versions. Nobody can bring them back. The examples and your settings stay.</p>
         <form method="dialog" className="flex flex-wrap justify-end gap-2">
-          <button autoFocus className="h-9 px-3 rounded-lg border border-edge bg-sheet text-[13px] hover:border-ink-3">Keep my work</button>
+          <button autoFocus className={DIALOG_BUTTON}>Keep my work</button>
           <button onClick={() => void useStudio.getState().removeAll()} className="h-9 px-3 rounded-lg border border-correction bg-sheet text-[13px] font-semibold text-correction hover:bg-correction-tint">Delete everything</button>
         </form>
       </dialog>
+      <MyPrograms ref={list} onRename={(program) => rename.current!.ask(program)} />
+      <RenameDialog ref={rename} />
     </div>
   );
 }

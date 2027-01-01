@@ -17,8 +17,8 @@ export type Theme = 'light' | 'dark';
 /** The choices for how many instructions a second autoStep() executes. */
 export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 
-/** A program in the list of all. */
-export interface Listed { id: DocId; name: string; unsaved: boolean }
+/** A program in the list of all. `changed` is when it was last changed, or 0 for an example or an empty program as it came. */
+export interface Listed { id: DocId; name: string; unsaved: boolean; changed: number }
 
 /** What the assembler made of a program, and its seed: kept while another one is in the editor, and not stored. */
 interface Work {
@@ -48,8 +48,8 @@ interface Store {
   others: Listed[];
   /** The programs whose last change the browser did not take. */
   unsaved: ReturnType<Documents['unsaved']>;
-  /** The program that was deleted last, until it is brought back or let go. */
-  deleted: Removed | null;
+  /** The program that was deleted last, until it is brought back or let go, and whether it was in the editor. */
+  deleted: (Removed & { front: boolean }) | null;
 
   assembled: AssembleResult | null;
   assembledFor: string | null;
@@ -89,10 +89,14 @@ interface Store {
   show: (id: DocId) => void;
   openExample: (id: string) => void;
   newFile: () => void;
-  /** Closes the program in the editor. The browser keeps it if it is the learner's own. */
-  close: () => void;
-  /** Deletes the program in the editor from the browser; undoDelete() brings it back. */
-  remove: () => void;
+  /** Opens a copy of the program in the editor, which the browser keeps. */
+  duplicate: () => void;
+  /** Gives a program another name, and says why if it cannot have that one. */
+  rename: (id: DocId, name: string) => 'empty' | 'taken' | null;
+  /** Closes a program, or the one in the editor. The browser keeps it if it is the learner's own. */
+  close: (id?: DocId) => void;
+  /** Deletes a program from the browser, or the one in the editor; undoDelete() brings it back. */
+  remove: (id?: DocId) => void;
   undoDelete: () => void;
   forgetDeleted: () => void;
   /** Deletes all programs from the browser, and what the machine has of one. Settings stay. */
@@ -128,12 +132,16 @@ interface Store {
 const THEME_KEY = 'mips-studio.theme';
 const CONFIG_KEY = 'mips-studio.config.v1';
 const SPEED_KEY = 'mips-studio.speed.v1';
+/** Whether the learner has been told once that a closed program is not gone. */
+const CLOSED_KEY = 'opcodile.closed-once.v1';
 const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
 /** Opened by init(), since a page that is made in advance has no browser to ask. */
 let docs: Documents;
 const works = new Map<DocId, Work>();
+/** The text of any program. */
+export const sourceOf = (id: DocId): string => docs.get(id)?.source ?? '';
 /** The ids that programs had before a conflict with another browser tab gave them one of their own. */
 const former = new Map<DocId, DocId>();
 /** The former id of a program, told once: to whoever keeps something under it. */
@@ -183,6 +191,9 @@ export const otherRun = (s: Pick<Store, 'sim' | 'loaded' | 'doc'>): string | nul
   const where = isAway(s) ? whereabouts(s.sim!) : null;
   return where && `The machine still holds ${s.loaded!.name}, ${where}.`;
 };
+
+/** Where the run of a program has come to, if the machine holds it and it could still go on. */
+export const runOf = (s: Pick<Store, 'sim' | 'loaded'>, id: DocId): string | null => (s.sim && s.loaded?.doc === id && isUnderWay(s.sim) ? whereabouts(s.sim) : null);
 
 /** The program to show beside the editor, as a text and the addresses of its lines: the one in the machine if it is live, otherwise the last one without errors. */
 export const shownProgram = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'doc' | 'assembled' | 'assembledFor'>): { source: string; result: AssembleResult | null } =>
@@ -338,7 +349,7 @@ export const useStudio = create<Store>((set, get) => {
   };
   const lists = () => {
     const open = docs.open(), unsaved = docs.unsaved();
-    const listed = ({ id, name }: Doc): Listed => ({ id, name, unsaved: unsaved.some((u) => u.id === id) });
+    const listed = ({ id, name, changed }: Doc): Listed => ({ id, name, changed, unsaved: unsaved.some((u) => u.id === id) });
     return { open: open.map(listed), others: docs.list().filter((d) => !open.some((o) => o.id === d.id)).map(listed), unsaved };
   };
 
@@ -380,6 +391,13 @@ export const useStudio = create<Store>((set, get) => {
     set({ fileName: name, source, breakpoints, loaded: loaded?.doc === doc ? { ...loaded, name } : loaded });
     if (source !== before) { leaveLink(); assembleSoon(); }
     if (isLive(get())) void syncBreakpoints();
+  };
+
+  /** After a program was closed or deleted. Another one comes to the editor only if that one was there. */
+  const reordered = (id: DocId) => {
+    if (id !== get().doc) { set(lists()); return; }
+    leaveLink();
+    void bring();
   };
 
   /** The address of a link stands for its example only until the learner goes on to something else: opened again, it would hide that. */
@@ -431,7 +449,7 @@ export const useStudio = create<Store>((set, get) => {
   return {
     // As the page is made in advance: what the browser keeps comes with init()
     doc: '', fileName: isaOf().examples[0].file, source: isaOf().examples[0].source, own: false,
-    open: [{ id: '', name: isaOf().examples[0].file, unsaved: false }], others: [], unsaved: [], deleted: null,
+    open: [{ id: '', name: isaOf().examples[0].file, unsaved: false, changed: 0 }], others: [], unsaved: [], deleted: null,
     assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
@@ -494,25 +512,48 @@ export const useStudio = create<Store>((set, get) => {
       void bring();
     },
 
-    close: () => {
-      docs.close(get().doc);
+    duplicate: () => {
+      const { fileName: name, source, breakpoints, doc } = get(), { isa, origin } = docs.get(doc)!;
+      docs.add({ name, source, breakpoints, isa, origin });
       leaveLink();
       void bring();
     },
 
-    remove: () => {
-      const { doc, fileName, own } = get(), deleted = docs.remove(doc);
-      for (const { was, id } of docs.saveUnsaved()) follow(was, id); // there is room now
-      leaveLink();
-      void bring();
-      if (deleted) set({ deleted });
-      else if (own) set({ notice: { kind: 'info', text: `${fileName} was changed in another browser tab, so it is closed here and not deleted.` } });
+    rename: (id, name) => {
+      const kept = docs.rename(id, name);
+      if (kept === 'empty' || kept === 'taken') return kept;
+      if (kept && id === get().doc) changed(id, kept);
+      else if (kept) {
+        follow(id, kept.id);
+        const { loaded } = get();
+        set({ loaded: loaded?.doc === kept.id ? { ...loaded, name: docs.get(kept.id)!.name } : loaded, ...lists() });
+      }
+      return null;
+    },
+
+    close: (id = get().doc) => {
+      const keeps = !docs.isUnchanged(id) && docs.get(id)?.name;
+      docs.close(id);
+      reordered(id);
+      if (!keeps || safeGet(CLOSED_KEY)) return;
+      safeSet(CLOSED_KEY, 'yes');
+      if (!get().notice) set({ notice: { kind: 'info', text: `${keeps} is closed, not deleted: it is still under My programs.` } });
+    },
+
+    remove: (id = get().doc) => {
+      const front = id === get().doc, own = !docs.isUnchanged(id), name = docs.get(id)?.name, deleted = docs.remove(id);
+      for (const { was, id: now } of docs.saveUnsaved()) follow(was, now); // there is room now
+      reordered(id);
+      if (deleted) set({ deleted: { ...deleted, front } });
+      else if (own && name) set({ notice: { kind: 'info', text: `${name} was changed in another browser tab, so it is closed here and not deleted.` } });
     },
     undoDelete: () => {
       const { deleted } = get();
       if (!deleted) return;
-      docs.show(docs.restore(deleted).id);
+      const { id } = docs.restore(deleted);
       set({ deleted: null });
+      if (!deleted.front) { set(lists()); return; }
+      docs.show(id);
       void bring();
     },
     forgetDeleted: () => set({ deleted: null }),
