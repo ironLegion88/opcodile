@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
+import { download, downloadProgram } from '@/lib/download';
 import { bin, hex, u32 } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
 import { statement, uncommented } from '@/isa/derive';
@@ -12,13 +13,6 @@ import Segmented from '@/components/ui/Segmented';
 import type { AssembleResult } from '@/lib/types';
 
 type Fmt = 'hex' | 'bin' | 'dec';
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 export default function ConvertPage() {
   const { decode, language, sampleWords, environment: { start: { text: first } } } = useIsa();
@@ -121,7 +115,7 @@ export default function ConvertPage() {
               {dir === 'asm' ? (
                 <>
                   <button onClick={() => setOwn(null)} className="h-8 px-3 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3">Use {fileName}</button>
-                  <button onClick={() => download(fileName.endsWith('.s') ? fileName : `${fileName}.s`, src)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .s</button>
+                  <button onClick={() => downloadProgram(fileName, src)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .s</button>
                 </>
               ) : <span className="text-[12.5px] text-ink-3">One 32-bit word per line, hex</span>}
             </div>
