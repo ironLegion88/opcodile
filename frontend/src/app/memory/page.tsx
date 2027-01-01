@@ -5,11 +5,12 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { hex, parseAddress } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
 import { nameOf, regionOf, stackPointers, uncommented } from '@/isa/derive';
-import { engine, lineForAddress, useIsa, useStudio } from '@/lib/store';
+import { engine, lineForAddress, otherRun, useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
 import Page from '@/components/shell/Page';
 import { NumberField, SelectField } from '@/components/ui/Fields';
+import OtherRun from '@/components/ui/OtherRun';
 import Segmented from '@/components/ui/Segmented';
 import Sideways from '@/components/ui/Sideways';
 import { nextOut } from '@/lib/timing';
@@ -185,7 +186,7 @@ function CachePanel() {
 export default function MemoryPage() {
   const isa = useIsa(), { stack, frame } = stackPointers(isa), sp = stack.n, fp = frame?.n;
   const { data } = isa.environment.start, { names } = isa.registers.gpr;
-  const { sim, live, changeTick, regs } = useMachine();
+  const { sim, live, changeTick, regs } = useMachine(), other = useStudio(otherRun);
   const [target, setTarget] = useState<number>(data);
   const [goto, setGoto] = useState('');
   const [notAnAddress, setNotAnAddress] = useState<string | null>(null);
@@ -226,6 +227,7 @@ export default function MemoryPage() {
   return (
     <Page>
       <h1 className="sr-only">Memory</h1>
+      <OtherRun className="mx-5 md:mx-8 mt-6" />
       <div className="max-w-[1600px] mx-auto px-5 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_340px] gap-x-8 gap-y-8">
         <AddressMap target={base} go={(a) => { setFollow(false); setTarget(a); }} />
 
@@ -260,7 +262,7 @@ export default function MemoryPage() {
           </div>
           {isText ? <TextView base={base} /> : <WordGrid base={base} words={words} changed={changed} marks={marks} view={view} tick={changeTick} />}
           {fetchErr && !isText && <p className="text-[12.5px] text-ink-3">{fetchErr}</p>}
-          {!live && <p className="caption">Load a program to fill memory: its <span className="mono">.data</span> words start at {hex(data)}.</p>}
+          {!live && !other && <p className="caption">Load a program to fill memory: its <span className="mono">.data</span> words start at {hex(data)}.</p>}
         </section>
 
         <div className="lg:col-span-2 xl:col-span-1 xl:border-l xl:border-rule xl:pl-8 max-w-[640px] xl:max-w-none"><CachePanel /></div>

@@ -129,3 +129,44 @@ test('Enter ends the line while the editor offers words', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mips-studio.source.v1')!).source)).toMatch(/\n {4}syscall\n *$/);
 });
+
+test('the run of another program stays, and every page says whose it is', async ({ page }) => {
+  const says = 'The machine still holds factorial.s, paused at step 22.', line = page.getByText(says);
+  const goTo = (name: string) => page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name, exact: true }).click();
+  await open(page, '/?example=factorial&step=22&input=3');
+  await page.getByRole('tab', { name: 'Data', exact: true }).click();
+  await expect(line).toHaveCount(0);
+  await page.getByLabel('Open an example program').selectOption('bubble');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Ready/);
+  await expect(line).toBeVisible();
+  await page.getByRole('tab', { name: 'Registers', exact: true }).click(); // those of the program in the editor, at its start
+  await expect(line).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Console/ }).click();
+  await expect(line).toBeVisible();
+  for (const name of ['Datapath', 'Memory', 'Profile']) {
+    await goTo(name);
+    await expect(line, name).toBeVisible();
+  }
+  await expect(page.getByRole('main')).toContainText('22 instructions in');
+  await goTo('Code');
+  await page.keyboard.press('F10');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Paused at .* step 1$/);
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('The machine now holds bubble_sort.s. factorial.s was paused at step 22.');
+  await expect(line).toHaveCount(0);
+});
+
+test('a run ends when another program is opened, which runs when it is asked to', async ({ page }) => {
+  await open(page, '/');
+  await page.evaluate(() => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'endless.s', source: '.text\nmain: j main\n', exampleId: null, breakpoints: [] })));
+  await open(page, '/');
+  const status = page.locator('header [role=status]');
+  await page.keyboard.press('F5');
+  await expect(status).toHaveText(/^Running/);
+  await page.getByLabel('Open an example program').selectOption('bubble');
+  await expect(status).toHaveText(/^Ready/);
+  await page.getByRole('tab', { name: /^Console/ }).click();
+  await expect(page.getByText(/^The machine still holds endless\.s, paused at step [0-9]+\.$/)).toBeVisible();
+  await page.keyboard.press('F5');
+  await expect(status).toHaveText(/^Paused at line/); // at the breakpoint that the example has
+  await expect(page.getByText(/^The machine still holds/)).toHaveCount(0);
+});
