@@ -126,6 +126,14 @@ pointers = { stack = 2, global = 3, frame = 8 }
 0 = "always zero"
 1-31 = "general"
 
+# How a routine is called, for exercises that call one
+[file.calls]
+arguments = [10, 11, 12, 13, 14, 15, 16, 17]
+results = [10, 11]
+saved = [8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+link = 1
+return = "ret"
+
 # Only some of the 4,096 numbers are registers. Without a timing_base the pipeline does not track them
 [[file]]
 id = "csr"
@@ -137,6 +145,7 @@ names = { 773 = "mtvec", 833 = "mepc", 834 = "mcause" }
 ```toml
 # environment.toml
 syscall_number = "gpr.a7"
+exit = ["li a7, 10", "ecall"]
 
 [start]
 text = 0x00400000
@@ -194,11 +203,18 @@ trap = "ecall"
 number = 1
 name = "PrintInt"
 args = "a0 = integer"
+reads = ["gpr.a0"]
+
+[[syscall]]
+number = 10
+name = "Exit"
+ends = true
 ```
 
 Some names mean something to the shared code:
 
-- **The register file `gpr`** holds the general registers. Every instruction set has one, and its `pointers` name the stack pointer.
+- **The register file `gpr`** holds the general registers. Every instruction set has one, and its `pointers` name the stack pointer. Its `calls`, an optional table, say how a routine is called: which registers carry the arguments and the results, which ones it has to give back besides the pointers, and how it returns.
+- **`exit`**, the lines that end a program, and the keys of a system call **`ends`**, for one that does this, and **`reads`**, the registers that it reads besides the one with its number.
 - **The regions `text` and `stack`**: the Memory page shows the first as instructions, and opens the second where the stack pointer is.
 - **The classes** `load`, `store`, `branch` and `jump` decide how the pipeline model treats an instruction. A class must be one of those that the Profile page counts: these four, `alu`, `muldiv`, `fp`, `syscall` and `other`.
 - **`unit`**, `multiply` or `divide`, marks an instruction whose cycles in EX the user can choose. Any other instruction takes one.

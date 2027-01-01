@@ -27,7 +27,7 @@ describe('the instruction sets', () => {
 
 /** Two register files of a machine that is not MIPS32. */
 const file = (spec: Partial<RegisterFileSpec>): RegisterFileSpec => ({
-  id: '', count: 0, width: 32, names: {}, numeric: null, zero: null, timing_base: null, at_reset: {}, at_load: {}, pointers: {}, captions: {}, roles: {}, ...spec,
+  id: '', count: 0, width: 32, names: {}, numeric: null, zero: null, timing_base: null, at_reset: {}, at_load: {}, pointers: {}, calls: null, captions: {}, roles: {}, ...spec,
 });
 const registers = {
   gpr: file({ count: 32, names: { 0: 'zero', 1: 'ra', 2: 'sp', 31: 't6' }, timing_base: 0, at_load: { 2: 0xfffffff0 }, pointers: { stack: 2 } }),

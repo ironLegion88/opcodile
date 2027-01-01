@@ -3,6 +3,7 @@
 data and the simulator agree with the values in fixtures/mips32_machine.json, which are written out there."""
 import json
 import os
+import re
 
 import pytest
 
@@ -122,6 +123,16 @@ def test_other_register_facts():
     assert set(MipsSimulator().coproc0.registers) == set(REGISTERS["cp0"]["names"])
 
 
+# --- Calls -----------------------------------------------------------------------------------------------
+
+def test_calls():
+    names, calls = REGISTERS["gpr"]["names"], REGISTERS["gpr"]["calls"]
+    assert {key: " ".join(names[n] for n in calls[key]) for key in ("arguments", "results", "saved")} == {
+        "arguments": "$a0 $a1 $a2 $a3", "results": "$v0 $v1", "saved": "$s0 $s1 $s2 $s3 $s4 $s5 $s6 $s7"}
+    assert names[calls["link"]] == "$ra"
+    assert all(spec["calls"] is None for file, spec in REGISTERS.items() if file != "gpr")
+
+
 # --- Memory ----------------------------------------------------------------------------------------------
 
 def allowed(address):
@@ -216,6 +227,29 @@ def test_syscalls_the_simulator_has():
         assert ("invalid or unimplemented" in (sim.error_message or "")) == (number not in table), number
         assert sim.get_state()["input_kind"] == (table[number]["input"] if number in table else None), number
     assert [s["name"] for s in table.values() if s["input_when"]] == ["read"]
+
+
+def test_registers_that_system_calls_read():
+    """Those that the description of their arguments names; a double is in two."""
+    for s in ENVIRONMENT["syscalls"]:
+        named = [f"gpr.{4 + int(n)}" if file == "a" else f"fpr.{n}" for file, n in re.findall(r"\$([af])(\d+)", s["args"])]
+        assert list(s["reads"]) == named + (["fpr.13"] if s["name"] == "print_double" else []), s["name"]
+
+
+def test_ways_to_end_a_program():
+    """The marked system calls end it and no others do, and the lines that the data give for it work."""
+    ends = [s["number"] for s in ENVIRONMENT["syscalls"] if s["ends"]]
+    assert ends == [10, 17]
+    for s in ENVIRONMENT["syscalls"]:
+        sim = loaded([SYSCALL, "00000000"])
+        sim.registers[2] = s["number"]
+        sim.step()
+        assert (sim.state == "finished") == (s["number"] in ends), s["name"]
+    built = MipsAssembler().assemble("\n".join([*ENVIRONMENT["exit"], "li $t0, 1"]))
+    assert built["errors"] == []
+    sim = loaded([word["hex"] for word in built["machine_code"]])
+    sim.run()
+    assert (sim.state, sim.registers[8]) == ("finished", 0)
 
 
 def test_words_that_match_no_instruction():

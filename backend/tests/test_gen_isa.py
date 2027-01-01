@@ -73,6 +73,8 @@ def test_the_example_in_the_specification_builds(tmp_path):
         assert encode(table, name, values) == encode(complete, name, values)
     assert table["registers"]["gpr"]["roles"] == {0: "always zero", **{n: "general" for n in range(1, 32)}}
     assert table["registers"]["csr"]["names"] == {773: "mtvec", 833: "mepc", 834: "mcause"}
+    assert table["registers"]["gpr"]["calls"] == complete["registers"]["gpr"]["calls"]
+    assert table["environment"]["exit"] == complete["environment"]["exit"]
     assert table["environment"]["syscalls"][0]["name"] == "PrintInt"
 
     (tmp_path / "environment.toml").write_text(environment + "\n[isa]\nid = 'other'\n")
@@ -229,6 +231,7 @@ def test_traps_are_those_of_the_exception_causes():
     (0, "roles", {"0-31": "general", "0": "always zero"}, "has a role already"),
     (0, "roles", {"0..31": "general"}, "neither a number nor a range"),
     (0, "aliases", {"fp": 8}, "unknown keys ['aliases']"),
+    (1, "calls", {}, "only the general registers can have [file.calls]"),
     (1, "names", {"4096": "none"}, "'4096' is not the number of a register"),
     (1, "timing_base", 31, "timing number 31 belongs to 'gpr' already"),
     (1, "id", "gpr", "defined twice"),
@@ -239,7 +242,45 @@ def test_bad_register_files(file, key, value, message):
     assert message in broken(change)
 
 
+@pytest.mark.parametrize("key, value, message", [
+    ("arguments", [32], "32 is not the number of a register that can hold a value"),
+    ("arguments", [0], "0 is not the number of a register that can hold a value"),
+    ("arguments", ["a0"], "expected an integer"),
+    ("arguments", [10, 10], "arguments names a register twice"),
+    ("results", [], "results must be a list of register numbers"),
+    ("saved", [10], "cannot be a saved register"),
+    ("link", 8, "cannot be a saved register"),
+    ("link", 11, "nor the link an argument"),
+    ("return", "", "return must be the text of an instruction"),
+    ("stack", 2, "unknown keys ['stack']"),
+])
+def test_bad_calls(key, value, message):
+    def change(raw):
+        raw["file"][0]["calls"][key] = value
+    assert message in broken(change)
+
+
+def test_calls_are_complete():
+    for key in rv32i()["file"][0]["calls"]:
+        assert f"missing '{key}'" in broken(lambda raw: raw["file"][0]["calls"].pop(key))
+
+
+def test_a_program_can_end():
+    def change(raw):
+        for s in raw["syscall"]:
+            s.pop("ends", None)
+    assert "one must have `ends = true`" in broken(change)
+
+
+def test_an_instruction_set_need_not_say_how_routines_are_called():
+    raw = rv32i()
+    del raw["file"][0]["calls"]
+    assert build(raw)["registers"]["gpr"]["calls"] is None
+
+
 @pytest.mark.parametrize("path, value, message", [
+    (("exit",), "ecall", "must be the lines that end a program"),
+    (("syscall", 0, "reads"), ["a0"], "is not the 'file.register' of any register"),
     (("syscall_number",), "x.17", "is not the 'file.register' of any register"),
     (("start", "text"), 0x10000000, "in no segment that allows fetch"),
     (("start", "heap"), 0x10010000, "the heap must start above the data"),
