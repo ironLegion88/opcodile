@@ -25,17 +25,18 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext } & Optio
     await run(context);
     await context.close();
   }, { scope: 'worker' }],
-  page: async ({ warm, viewport, baseURL }, run) => {
+  page: async ({ warm, viewport, baseURL, browserName }, run) => {
     const page = await warm.newPage(), errors: string[] = [];
-    let leaving = false; // Firefox and WebKit report every request that ends because its page is left
+    // Firefox and WebKit report every request that ends because its page is left, WebKit also when the next page has begun
+    let leaving = false;
     const note = (error: string) => { if (!leaving && !HARMLESS.test(error)) errors.push(error); };
     page.on('console', (m) => { if (m.type() === 'error') note(m.text()); });
     page.on('pageerror', (e) => note(String(e)));
-    page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) leaving = false; });
+    page.on('domcontentloaded', () => { leaving = false; });
     if (viewport) await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const goto = page.goto.bind(page);
-    page.goto = (path, options) => { leaving = true; return goto(new URL(path, baseURL).href, options); };
+    page.goto = (path, options) => { leaving = browserName !== 'chromium'; return goto(new URL(path, baseURL).href, options); };
     await run(page);
     await page.evaluate(() => localStorage.clear());
     await page.close();
