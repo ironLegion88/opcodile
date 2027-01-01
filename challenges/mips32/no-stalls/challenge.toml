@@ -1,0 +1,51 @@
+format = 1
+id = "no-stalls"
+version = 1
+isa = "mips32"
+title = "Waste no cycles"
+topic = "Pipeline"
+level = "Deeper"
+teaches = "The order of independent instructions decides how long the pipeline waits."
+brief = '''
+`sum(numbers, count)` works, but on this pipeline each number costs 8 cycles for 5 instructions.
+
+Change it so that 40 numbers take at most 250 cycles. The result has to stay right, for one number too.
+'''
+hints = [
+  "Profile shows on which lines the cycles go.",
+  "An instruction that needs a loaded word waits for it. Is there work that does not need it?",
+  "A branch needs its registers early. How far before it is the last one that it reads worked out?",
+]
+routine = "sum"
+
+[timing]
+forwarding = true
+predictor = "not-taken"
+
+[[test]]
+name = "one number"
+data.numbers = [6]
+args = ["@numbers", 1]
+returns = 6
+
+[[test]]
+name = "forty numbers"
+data.numbers = [
+   1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+]
+args = ["@numbers", 40]
+returns = 820
+
+[[goal]]
+name = "Six cycles for each number"
+test = "forty numbers"
+cycles = 250
+
+[[solution]]
+file = "solution.s"
+name = "Reordered"
+
+[[solution]]
+file = "unrolled.s"
+name = "Two numbers in each pass"

@@ -35,6 +35,9 @@ jobs:
       - name: Check that shared code names nothing of one instruction set
         run: python tools/check_platform.py
 
+      - name: Check the challenges, their solutions and their wrong programs
+        run: python tools/challenges.py check
+
       - name: Run tests
         run: python -m pytest backend/tests -q
 

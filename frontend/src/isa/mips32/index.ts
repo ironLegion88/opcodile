@@ -1,5 +1,6 @@
 import type { IsaModule } from '../types';
 import { activate, SIGNALS, stageUse } from './activate';
+import { CHALLENGE_SETS, CHALLENGES } from './challenges.generated';
 import { decode, formatName, rtl } from './decode';
 import { EXAMPLES, NEW_FILE } from './examples';
 import Figure from './Figure';
@@ -21,6 +22,8 @@ export const mips32: IsaModule = {
   panels: [{ id: 'fpu', label: 'FPU', Component: Fpu }, { id: 'cp0', label: 'CP0', Component: Cp0 }],
   language,
   examples: EXAMPLES,
+  challenges: CHALLENGES,
+  challengeSets: CHALLENGE_SETS,
   newFile: NEW_FILE,
   sampleWords: '0x23BDFFF8\n0xAFBF0004\n0xAFA40000\n0x28880002\n0x11000003', // the first lines of a recursive function
   nothingPrinted: 'Nothing printed yet. Text from print_int, print_string, print_char and print_float appears here.',

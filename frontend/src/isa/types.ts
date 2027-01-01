@@ -1,6 +1,7 @@
 import type { languages } from 'monaco-editor';
 import type { ComponentType, ReactNode } from 'react';
 import type { SimState } from '@/lib/types';
+import type { ChallengeEntry, ChallengeSet } from './challenge';
 import type { Environment, IsaTable, RegisterFileSpec } from './table';
 
 export type FieldKind = 'ctl' | 'reg' | 'imm';
@@ -132,6 +133,9 @@ export interface IsaModule {
   language: Language;
   /** The first one is the program of a first visit. */
   examples: readonly Example[];
+  /** Tasks that the simulator checks, and the sets that list them. */
+  challenges: readonly ChallengeEntry[];
+  challengeSets: readonly ChallengeSet[];
   /** The text of a new program. */
   newFile: string;
   /** What Convert has for disassembling at first: a word in hex on each line. */
