@@ -5,10 +5,12 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef } from 'react';
 import {
   BookOpen, ArrowRightLeft, ChevronsRight, CodeXml, Cpu, Gauge, MemoryStick, Moon, Pause, Play, RotateCcw,
-  StepBack, StepForward, Sun, X, CircleAlert, Info, FilePlus,
+  StepBack, StepForward, Sun, X,
 } from 'lucide-react';
-import { SPEEDS, useIsa, useStudio, isLive, lineForAddress, shownProgram } from '@/lib/store';
+import { SPEEDS, useStudio, isLive, lineForAddress, shownProgram } from '@/lib/store';
 import { wanted } from '@/lib/format';
+import { focusContent, Notice, NOTICE_BUTTON } from './Notice';
+import Programs, { ProgramNotices } from './Programs';
 
 const MODES = [
   { href: '/', label: 'Code', icon: CodeXml },
@@ -109,29 +111,10 @@ function Transport({ compact = false }: { compact?: boolean }) {
   );
 }
 
-const NOTICE_BUTTON = 'h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper';
-
-function Notice({ kind, text, children }: { kind: 'error' | 'info'; text: string; children: React.ReactNode }) {
-  return (
-    <div role="alert" className={`flex items-start gap-3 px-5 py-2.5 border-b text-[13.5px] ${kind === 'error' ? 'bg-correction-tint border-correction/30 text-ink' : 'bg-control-tint border-control/25 text-ink'}`}>
-      {kind === 'error' ? <CircleAlert size={17} className="text-correction mt-0.5 shrink-0" /> : <Info size={17} className="text-control mt-0.5 shrink-0" />}
-      <p className="flex-1">{text}</p>
-      {children}
-    </div>
-  );
-}
-
-/** Puts the keyboard focus on the page when the button that has it is about to go. */
-const focusContent = () => document.getElementById('content')?.focus({ preventScroll: true });
-
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const { examples } = useIsa();
   const path = usePathname();
   const started = useRef(false);
-  const fileName = useStudio((s) => s.fileName);
-  const exampleId = useStudio((s) => s.exampleId);
   const notice = useStudio((s) => s.notice);
-  const replaced = useStudio((s) => s.replaced);
   const engineStatus = useStudio((s) => s.engineStatus);
   const theme = useStudio((s) => s.theme);
   const waitingFor = useStudio((s) => (isLive(s) && s.sim?.state === 'input_wait' ? wanted(s.sim.input_kind, true) : null));
@@ -190,22 +173,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/" className="md:not-short:hidden text-control" aria-label="Opcodile home"><AluMark size={24} /></Link>
             <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">Opcodile</span>
             <span className="text-rule-2 hidden sm:inline" aria-hidden="true">/</span>
-            <label className="relative flex items-center">
-              <span className="sr-only">Open an example program</span>
-              <select
-                value={exampleId ?? ''}
-                onChange={(e) => e.target.value && useStudio.getState().openExample(e.target.value)}
-                className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-edge bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[46vw]"
-              >
-                {!exampleId && <option value="">{fileName}</option>}
-                {examples.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}
-              </select>
-              <span aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center pl-3 mono text-[13px] text-ink bg-paper rounded-lg truncate">{fileName}</span>
-              <svg className="pointer-events-none absolute right-2.5 text-ink-3" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-            </label>
-            <button onClick={() => useStudio.getState().newFile()} className="h-9 w-9 grid place-items-center rounded-lg text-ink-2 hover:bg-figure hover:text-ink" title="New empty program" aria-label="New empty program">
-              <FilePlus size={17} strokeWidth={1.8} />
-            </button>
+            <Programs />
           </div>
           {showTransport && <div className="flex-1 min-w-0 flex justify-center order-3 md:order-none basis-full md:basis-auto"><Transport /></div>}
           {!showTransport && <span className="flex-1" />}
@@ -238,12 +206,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <button onClick={() => { focusContent(); useStudio.getState().dismissNotice(); }} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
             </Notice>
           )}
-          {replaced && (
-            <Notice kind="info" text={`${replaced.exampleId ? 'Your version of' : 'Your program'} ${replaced.fileName} was replaced.`}>
-              <button onClick={() => { focusContent(); useStudio.getState().undoReplace(); }} className={NOTICE_BUTTON}>Undo</button>
-              <button onClick={() => { focusContent(); useStudio.getState().forgetReplaced(); }} aria-label={`Let go of ${replaced.fileName}`} title="Let go of it" className="mt-0.5 text-ink-3 hover:text-ink"><X size={16} /></button>
-            </Notice>
-          )}
+          <ProgramNotices />
           <div className="flex-1 min-h-0 min-w-0">{children}</div>
         </main>
       </div>

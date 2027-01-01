@@ -1,10 +1,9 @@
 'use client';
 
 import { create } from 'zustand';
-import type { DocId } from './documents';
+import { openDocuments, visible, type Doc, type DocId, type Documents, type Kept, type Removed } from './documents';
 import { createEngine, EngineError, type EngineStatus } from './engine';
 import { isaOf } from '@/isa';
-import type { Example } from '@/isa/types';
 import type { AsmProblem, AssembleResult, ConfigPatch, SimState } from './types';
 
 /** The inspector's tabs for what every machine has. The instruction set adds its own: IsaModule.panels. */
@@ -18,20 +17,39 @@ export type Theme = 'light' | 'dark';
 /** The choices for how many instructions a second autoStep() executes. */
 export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 
-/** A program as the browser keeps it. */
-interface Program { fileName: string; source: string; exampleId: string | null; breakpoints: number[] }
+/** A program in the list of all. */
+export interface Listed { id: DocId; name: string; unsaved: boolean }
+
+/** What the assembler made of a program, and its seed: kept while another one is in the editor, and not stored. */
+interface Work {
+  /** The last result without errors, and the text that it is of. */
+  assembled: AssembleResult | null;
+  assembledFor: string | null;
+  problems: AsmProblem[];
+  /** The last text with an answer from the assembler, whether or not it had errors. */
+  answeredFor: string | null;
+  /** What random numbers start from in every run; null for others each time. Not stored: it has the life of a run. */
+  seed: number | null;
+}
+const NO_WORK: Work = { assembled: null, assembledFor: null, problems: [], answeredFor: null, seed: null };
 
 /** What the machine was loaded with: whose program, its name and text, what the assembler made of it, and its seed. */
 export interface Loaded { doc: DocId; name: string; source: string; result: AssembleResult; seed: number | null }
 
 interface Store {
+  /** The program in the editor. Two programs are two also if their texts are the same; an edit changes the id only after a conflict. */
+  doc: DocId;
   fileName: string;
   source: string;
-  exampleId: string | null;
-  /** Which program this is. Another one that is opened has another id, also with the same text; an edit leaves it. */
-  doc: DocId;
-  /** The user's own program that another one has taken the place of, until it is brought back or let go. */
-  replaced: Program | null;
+  /** Whether it is the learner's: not an example or an empty program as it came. */
+  own: boolean;
+  /** The programs that are open, and the other ones that the browser keeps. */
+  open: Listed[];
+  others: Listed[];
+  /** The programs whose last change the browser did not take. */
+  unsaved: ReturnType<Documents['unsaved']>;
+  /** The program that was deleted last, until it is brought back or let go. */
+  deleted: Removed | null;
 
   assembled: AssembleResult | null;
   assembledFor: string | null;
@@ -67,11 +85,20 @@ interface Store {
   init: () => void;
   /** `breakpoints` are the lines they are on now, if the edit may have moved them. */
   setSource: (text: string, breakpoints?: number[]) => void;
+  /** Brings a program to the front, as it was left. */
+  show: (id: DocId) => void;
   openExample: (id: string) => void;
   newFile: () => void;
-  /** Brings back the replaced program, and keeps the present one in its place if that is the user's own too. */
-  undoReplace: () => void;
-  forgetReplaced: () => void;
+  /** Closes the program in the editor. The browser keeps it if it is the learner's own. */
+  close: () => void;
+  /** Deletes the program in the editor from the browser; undoDelete() brings it back. */
+  remove: () => void;
+  undoDelete: () => void;
+  forgetDeleted: () => void;
+  /** Deletes all programs from the browser, and what the machine has of one. Settings stay. */
+  removeAll: () => Promise<void>;
+  /** Reads the list of programs again, to which other browser tabs can have added some. */
+  refresh: () => void;
   assemble: () => Promise<AssembleResult | null>;
   /** Has the program of the editor in the machine. False if it has errors, could not be loaded, or was changed meanwhile. */
   ensureLoaded: () => Promise<boolean>;
@@ -98,25 +125,20 @@ interface Store {
   openLink: (p: URLSearchParams) => Promise<void>;
 }
 
-const SOURCE_KEY = 'mips-studio.source.v1';
-const REPLACED_KEY = 'mips-studio.replaced.v1';
 const THEME_KEY = 'mips-studio.theme';
 const CONFIG_KEY = 'mips-studio.config.v1';
 const SPEED_KEY = 'mips-studio.speed.v1';
 const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
-const NEW_NAME = 'untitled.s';
-const programOf = ({ fileName, source, exampleId, breakpoints }: Program): Program => ({ fileName, source, exampleId, breakpoints });
-/** The list of breakpoints is a new one each time, so that the editor draws the marks again. */
-const programOfExample = (e: Example): Program => ({ fileName: e.file, source: e.source, exampleId: e.id, breakpoints: [...e.breakpoints] });
-const saveDraft = (p: Program) => safeSet(SOURCE_KEY, JSON.stringify(programOf(p)));
-const savedProgram = (key: string): Program | null => {
-  try {
-    const p = JSON.parse(safeGet(key) || '{}') as Partial<Program>;
-    return typeof p.source === 'string' ? { fileName: p.fileName ?? NEW_NAME, source: p.source, exampleId: p.exampleId ?? null, breakpoints: p.breakpoints ?? [] } : null;
-  } catch { return null; } // damaged
-};
+/** Opened by init(), since a page that is made in advance has no browser to ask. */
+let docs: Documents;
+const works = new Map<DocId, Work>();
+/** The ids that programs had before a conflict with another browser tab gave them one of their own. */
+const former = new Map<DocId, DocId>();
+/** The former id of a program, told once: to whoever keeps something under it. */
+export const takeFormerId = (id: DocId): DocId | undefined => { const was = former.get(id); former.delete(id); return was; };
+
 /** The simulator behind the store. Pages use it directly for what leaves the machine alone: assembling other text, reading memory. */
 export const engine = createEngine();
 
@@ -127,20 +149,17 @@ let atStep: Promise<void> = Promise.resolve();
 let assembleTimer: ReturnType<typeof setTimeout> | null = null;
 /** The assembly in progress, shared by everyone who asks for one meanwhile. */
 let assembling: Promise<AssembleResult | null> | null = null;
-/** The last text with an answer from the assembler, whether or not it had errors. */
-let answeredFor: string | null = null;
-/** A text that was being assembled when the engine was stopped: a new engine is not given it until the user asks. */
-let stuckOn: string | null = null;
-export const isStuckOn = (source: string) => source === stuckOn;
-export const setStuckOn = (source: string) => { stuckOn = source; };
+let answeredFor: Work['answeredFor'] = null;
+/** Texts that were being assembled when the engine was stopped: a new engine is not given them until the user asks. */
+const stuckOn = new Set<string>();
+export const isStuckOn = (source: string) => stuckOn.has(source);
+export const setStuckOn = (source: string) => { stuckOn.add(source); };
 /** A deep link that the engine stopped in the middle of, and the program that it had opened. */
 let lostLink: { link: URLSearchParams; doc: DocId; source: string } | null = null;
-/** How many programs have been opened. */
-let docs = 0;
+/** Whether the learner has gone on from the link that this page was opened with. */
+let linkLeft = false;
 /** The program that the simulator was last asked to load, until it has answered. */
 let loading: DocId | null = null;
-/** The program that `assembled` is of. */
-let assembledDoc: DocId | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
 
 /** Whether the machine holds the program in the editor. After an edit it does not, until the program is loaded again. */
@@ -190,10 +209,6 @@ export const wordAt = (r: AssembleResult | null, addr: number, start: number): n
 const machineOf = (sim: SimState) => ({ sim, isa: isaOf(sim.isa).id });
 
 export const useStudio = create<Store>((set, get) => {
-  const examples = () => isaOf(get().isa).examples;
-  /** Whether the user has written or changed this program: an example or an empty one can be opened again. */
-  const isOwn = ({ source }: Program) => !!source.trim() && source !== isaOf(get().isa).newFile && !examples().some((e) => e.source === source);
-
   const report = (e: unknown) => {
     if (e instanceof EngineError && e.kind === 'stopped') return; // the engine's status says so already
     set({ notice: { kind: 'error', text: e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined } });
@@ -229,6 +244,8 @@ export const useStudio = create<Store>((set, get) => {
     try { await engine.setBreakpoints(breakpointAddresses()); } catch { /* reported by the next call */ }
   };
 
+  const sayStuck = () => set({ notice: { kind: 'info', text: 'The simulator was assembling this program when it was stopped, so it has not tried again. Edit the program, or press Run to try once more.' } });
+
   const restoreConfig = async () => {
     const saved = safeGet(CONFIG_KEY);
     if (!saved) return;
@@ -247,7 +264,7 @@ export const useStudio = create<Store>((set, get) => {
       const { source, doc } = get();
       if (lostLink?.doc === doc && lostLink.source === source) { await get().openLink(lostLink.link); return; }
       if (isStuckOn(source)) {
-        set({ notice: { kind: 'info', text: 'The simulator was assembling this program when it was stopped, so it has not tried again. Edit the program, or press Run to try once more.' } });
+        sayStuck();
       } else if (source !== answeredFor) await get().assemble();
       await syncBreakpoints();
     } catch { /* interrupted again; the next "ready" does this over */ }
@@ -312,20 +329,65 @@ export const useStudio = create<Store>((set, get) => {
     if (loaded && isUnderWay(sim)) set({ notice: { kind: 'info', text: `The simulator stopped, so the run of ${loaded.name} is over.` } });
   };
 
-  /** For a program that was not assembled: the last one that was may have been another. */
-  const forgetOtherLines = () => { if (assembledDoc !== get().doc) set({ assembled: null, assembledFor: null }); };
-
-  const setReplaced = (replaced: Program | null) => {
-    set({ replaced });
-    safeSet(REPLACED_KEY, replaced ? JSON.stringify(replaced) : '');
+  const newest = (): Doc => {
+    for (;;) {
+      const { active } = visible(docs.layout, false), doc = docs.get(active);
+      if (doc) return doc;
+      docs.close(active); // deleted in another browser tab before this one looked at it
+    }
+  };
+  const lists = () => {
+    const open = docs.open(), unsaved = docs.unsaved();
+    const listed = ({ id, name }: Doc): Listed => ({ id, name, unsaved: unsaved.some((u) => u.id === id) });
+    return { open: open.map(listed), others: docs.list().filter((d) => !open.some((o) => o.id === d.id)).map(listed), unsaved };
   };
 
-  /** Puts another program in the editor. The user's own is kept, and one kept earlier stays if there is nothing newer. */
-  const replaceWith = (next: Program) => {
-    const present = programOf(get());
-    if (isOwn(present) && present.source !== next.source) setReplaced(present);
-    set({ ...programOf(next), seed: null, doc: String(++docs) });
-    endOldRun();
+  /** A program has gone on under another id. */
+  const follow = (was: DocId, id: DocId) => {
+    if (was === id) return;
+    former.set(id, was);
+    const work = works.get(was), { doc, loaded } = get();
+    if (work) { works.delete(was); works.set(id, work); }
+    set({ doc: doc === was ? id : doc, loaded: loaded?.doc === was ? { ...loaded, doc: id } : loaded });
+  };
+
+  /** What the page shows after a change of the program in the editor. */
+  const changed = (was: DocId, { id, saved }: Kept) => {
+    follow(was, id);
+    const { name } = docs.get(id)!, { fileName, loaded, open, own } = get();
+    if (saved === 'changed-elsewhere') set({ notice: { kind: 'info', text: `${fileName} was changed in another browser tab too. Your text is now ${name}, and the other one is open beside it.` } });
+    // Not at every key: the list reads all programs
+    const known = open.find((o) => o.id === id);
+    if (own === docs.isUnchanged(id) || known?.name !== name || known.unsaved !== (saved === 'full' || saved === 'refused')) {
+      set({ fileName: name, own: !docs.isUnchanged(id), loaded: loaded?.doc === id ? { ...loaded, name } : loaded, ...lists() });
+    }
+  };
+
+  /** The address of a link stands for its example only until the learner goes on to something else: opened again, it would hide that. */
+  const leaveLink = () => {
+    linkLeft = true;
+    const { pathname, search } = window.location, query = new URLSearchParams(search);
+    if (!query.has('example')) return;
+    for (const key of ['example', 'step', 'input', 'tab']) query.delete(key);
+    window.history.replaceState(null, '', pathname + (query.size ? `?${query}` : ''));
+  };
+
+  /** Puts the program that is in front in the editor, as it was left. Resolves when it has been assembled, if it had to be. */
+  const bring = async (): Promise<void> => {
+    const { id, name, source, breakpoints } = newest(), before = get();
+    if (id !== before.doc) {
+      if (assembleTimer) clearTimeout(assembleTimer); // it is for the other one
+      const { assembled, assembledFor, problems, seed } = before;
+      works.set(before.doc, { assembled, assembledFor, problems, seed, answeredFor });
+      const { answeredFor: answered, ...work } = works.get(id) ?? NO_WORK;
+      answeredFor = answered;
+      set({ ...work, notice: before.notice?.offline ? before.notice : null });
+    }
+    set({ doc: id, fileName: name, source, breakpoints, own: !docs.isUnchanged(id), ...lists() });
+    if (id !== before.doc) endOldRun();
+    if (source === answeredFor) { await syncBreakpoints(); return; }
+    if (isStuckOn(source)) sayStuck();
+    else await get().assemble();
   };
 
   /**
@@ -348,17 +410,16 @@ export const useStudio = create<Store>((set, get) => {
   };
 
   return {
-    ...programOfExample(isaOf().examples[0]),
-    doc: '0', replaced: null,
+    // As the page is made in advance: what the browser keeps comes with init()
+    doc: '', fileName: isaOf().examples[0].file, source: isaOf().examples[0].source, own: false,
+    open: [{ id: '', name: isaOf().examples[0].file, unsaved: false }], others: [], unsaved: [], deleted: null,
     assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
     theme: 'light', inspector: 'registers',
 
     init: () => {
-      const draft = savedProgram(SOURCE_KEY), replaced = savedProgram(REPLACED_KEY);
-      if (draft) set(draft);
-      if (replaced && replaced.source !== get().source) set({ replaced }); // a link leaves the draft alone, so it can be both
+      docs = openDocuments();
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
       const speed = Number(safeGet(SPEED_KEY));
@@ -376,47 +437,82 @@ export const useStudio = create<Store>((set, get) => {
         },
       });
       const link = new URLSearchParams(window.location.search);
-      if (link.get('example')) { void get().openLink(link); return; }
-      void get().assemble();
+      // Back leads to addresses from before that; once the router has read this one
+      window.addEventListener('popstate', () => { setTimeout(() => { if (linkLeft) leaveLink(); }); });
+      if (link.get('example')) void get().openLink(link);
+      else void bring();
     },
 
     setSource: (text, lines) => {
-      const { breakpoints: before } = get(), live = isLive(get());
+      const { doc, breakpoints: before } = get(), live = isLive(get());
+      const kept = docs.edit(doc, text, lines)!; // the one in the editor is always there
       set({ source: text, breakpoints: lines && lines.join() !== before.join() ? lines : before });
+      changed(doc, kept);
+      leaveLink();
       if (!live && isLive(get())) void syncBreakpoints(); // undone: those set meanwhile were for other lines
-      saveDraft(get());
       if (assembleTimer) clearTimeout(assembleTimer);
       assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
       endOldRun();
     },
 
+    show: (id) => {
+      if (docs.show(id)) leaveLink(); // otherwise it was deleted in another browser tab
+      void bring();
+    },
+
     openExample: (id) => {
-      const ex = examples().find((e) => e.id === id);
-      if (!ex) return;
-      replaceWith(programOfExample(ex));
-      set({ notice: null });
-      saveDraft(get());
+      const doc = docs.openExample(id, get().isa);
+      if (!doc) return;
+      leaveLink();
       // The output and the profile of a run that has begun stay until this program is run
-      const { doc, sim, loaded } = get(), keep = !!sim && !!whereabouts(sim) && loaded?.source !== ex.source;
-      void get().assemble().then(() => { if (!keep && get().doc === doc && loading !== doc && !isLive(get())) void get().reset(); });
+      const { sim } = get(), keep = !!sim && !!whereabouts(sim);
+      void bring().then(() => { if (!keep && get().doc === doc && loading !== doc && !isLive(get())) void get().reset(); });
     },
 
     newFile: () => {
-      replaceWith({ fileName: NEW_NAME, source: isaOf(get().isa).newFile, exampleId: null, breakpoints: [] });
-      saveDraft(get());
-      void get().assemble();
+      docs.openNew(get().isa);
+      leaveLink();
+      void bring();
     },
 
-    undoReplace: () => {
-      const back = get().replaced;
-      if (!back) return;
-      setReplaced(null);
-      replaceWith(back);
-      set({ notice: null });
-      saveDraft(get());
-      void get().assemble();
+    close: () => {
+      docs.close(get().doc);
+      leaveLink();
+      void bring();
     },
-    forgetReplaced: () => setReplaced(null),
+
+    remove: () => {
+      const { doc, fileName, own } = get(), deleted = docs.remove(doc);
+      for (const { was, id } of docs.saveUnsaved()) follow(was, id); // there is room now
+      leaveLink();
+      void bring();
+      if (deleted) set({ deleted });
+      else if (own) set({ notice: { kind: 'info', text: `${fileName} was changed in another browser tab, so it is closed here and not deleted.` } });
+    },
+    undoDelete: () => {
+      const { deleted } = get();
+      if (!deleted) return;
+      docs.show(docs.restore(deleted).id);
+      set({ deleted: null });
+      void bring();
+    },
+    forgetDeleted: () => set({ deleted: null }),
+
+    removeAll: async () => {
+      docs.removeAll();
+      works.clear();
+      leaveLink();
+      set({ deleted: null });
+      void bring();
+      if (!get().loaded) return;
+      try {
+        const s = await engine.reset();
+        set({ loaded: null });
+        accept(s);
+      } catch (e) { report(e); }
+    },
+
+    refresh: () => set(lists()),
 
     assemble: () => assembling ??= (async () => {
       let source = '';
@@ -425,19 +521,16 @@ export const useStudio = create<Store>((set, get) => {
           source = get().source;
           const r = await engine.assemble(source);
           answeredFor = source;
-          stuckOn = null;
+          stuckOn.delete(source);
           if (get().source !== source) continue; // edited meanwhile, or another program: only the newest text counts
           set({ problems: r.errors });
-          if (r.errors.length) forgetOtherLines();
-          else set({ assembled: r, assembledFor: source });
-          assembledDoc = get().doc;
+          if (!r.errors.length) set({ assembled: r, assembledFor: source });
           return r.errors.length ? null : r;
         }
       } catch (e) {
-        // Problems of an older text say nothing about this one
-        if (!unreachable(e)) set({ problems: [] });
-        forgetOtherLines();
-        if (e instanceof EngineError && e.begun) stuckOn = source;
+        // Problems of an older text say nothing about this one, which is assembled when the simulator is back
+        if (!unreachable(e) && get().source === source) { set({ problems: [] }); answeredFor = null; }
+        if (e instanceof EngineError && e.begun) stuckOn.add(source);
         report(e);
         return null;
       } finally {
@@ -567,8 +660,9 @@ export const useStudio = create<Store>((set, get) => {
     toggleBreakpoint: (line) => {
       const has = get().breakpoints.includes(line);
       const breakpoints = has ? get().breakpoints.filter((l) => l !== line) : [...get().breakpoints, line].sort((a, b) => a - b);
+      const { doc, source } = get(), kept = docs.edit(doc, source, breakpoints)!;
       set({ breakpoints });
-      saveDraft(get());
+      changed(doc, kept);
       void syncBreakpoints();
     },
 
@@ -598,17 +692,17 @@ export const useStudio = create<Store>((set, get) => {
 
     /** Deep link: ?example=factorial&step=22&input=5&tab=stack opens an example already stepped to a point. */
     openLink: async (p) => {
-      const ex = examples().find((e) => e.id === p.get('example'));
-      if (!ex) return;
-      replaceWith(programOfExample(ex));
-      const { doc } = get(), here = () => get().doc === doc && get().source === ex.source;
-      const lost = () => { lostLink = { link: p, doc, source: ex.source }; };
+      const opened = docs.openAlone(p.get('example')!, get().isa), assembled = bring();
+      if (!opened) return;
+      const { doc, source } = get(), here = () => get().doc === doc && get().source === source;
+      const lost = () => { lostLink = { link: p, doc, source }; };
       set({ busy: true }); // the run controls wait until the program is in place
       try {
-        const r = await get().assemble();
+        await assembled;
+        const r = get().assembledFor === source ? get().assembled : await get().assemble();
         if (!here()) return; // edited, or another program was opened
         if (!r) { lost(); return; }
-        if (!(await loadProgram(r, ex.source))) return;
+        if (!(await loadProgram(r, source))) return;
         const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
         const target = Math.min(5000, Math.max(0, Math.floor(Number(p.get('step') ?? 0)) || 0));

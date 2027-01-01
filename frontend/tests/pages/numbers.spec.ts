@@ -42,9 +42,9 @@ test('the hot spots of Profile keep the lines of the run after an edit', async (
 
 test('the Stack tab shows the newest frames of a deep recursion', async ({ page }) => {
   // 40 calls, and the breakpoint is where the last one begins to return
-  await page.addInitScript((source) => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'deep.s', source, exampleId: null, breakpoints: [14] })), [
+  await draft(page, [
     '.text', 'main:', 'li $a0, 39', 'jal down', 'li $v0, 10', 'syscall', 'down:', 'addi $sp, $sp, -8', 'sw $ra, 4($sp)', 'beq $a0, $zero, back', 'addi $a0, $a0, -1', 'jal down', 'back:', 'lw $ra, 4($sp)', 'addi $sp, $sp, 8', 'jr $ra',
-  ].join('\n'));
+  ].join('\n'), 'deep.s', [14]);
   await open(page, '/');
   await page.keyboard.press('F5');
   await expect(page.locator('header [role=status]')).toHaveText(/^Paused at line 14/);

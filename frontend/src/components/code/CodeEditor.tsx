@@ -8,16 +8,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { mnemonicOf, referenceOf } from '@/isa/derive';
 import type { IsaModule } from '@/isa/types';
 import { programModel, type ProgramModel } from '@/lib/models';
-import { useIsa, useStudio, isLive, lineForAddress, shownProgram } from '@/lib/store';
+import type { DocId } from '@/lib/documents';
+import { useIsa, useStudio, isLive, lineForAddress, shownProgram, takeFormerId } from '@/lib/store';
 
 type Ed = Parameters<OnMount>[0];
 const languagesReady = new Set<string>();
-/** The model of the program. It stays when the page is left, and with it what Undo can take back. */
-let program: ProgramModel | null = null;
-/** The store's `doc` when the page was left: a program that was opened since has a model of its own. */
-let leftAt: string | null = null;
-/** The line of the next instruction that the editor has scrolled to. It does so once, and then leaves the learner where they go. */
-let revealed: number | null = null;
+/** The models of the open programs. They stay when the page is left, and with them what Undo can take back. */
+const programs = new Map<DocId, {
+  model: ProgramModel;
+  /** The line of the next instruction that the editor has scrolled to. It does so once, and then leaves the learner where they go. */
+  revealed: number | null;
+}>();
 
 function cssVar(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -104,29 +105,50 @@ function setupLanguage(monaco: Monaco, { language, table, registers: { gpr } }: 
 
 export default function CodeEditor() {
   const isa = useIsa();
+  const doc = useStudio((s) => s.doc);
+  const open = useStudio((s) => s.open);
   const source = useStudio((s) => s.source);
   const problems = useStudio((s) => s.problems);
   const breakpoints = useStudio((s) => s.breakpoints);
   const theme = useStudio((s) => s.theme);
   const edRef = useRef<Ed | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
+  const shownRef = useRef<DocId | null>(null);
   const decoRef = useRef<string[]>([]);
   // The editor loads after the first render; what is drawn in it has to wait, and then be drawn once
   const [mounted, setMounted] = useState(false);
 
   const pcLine = useStudio((s) => (s.sim && isLive(s) && s.sim.state !== 'finished' ? lineForAddress(shownProgram(s).result, s.sim.pc) : null));
 
+  /** Has the program of the store in the editor, where the learner left it. Typing has changed the model already. */
+  const showProgram = (editor: Ed, monaco: Monaco) => {
+    const now = useStudio.getState(), was = takeFormerId(now.doc); // not older than what was typed since
+    const same = was === undefined ? undefined : programs.get(was);
+    if (same && !programs.has(now.doc)) {
+      programs.set(now.doc, same);
+      programs.delete(was!);
+      if (shownRef.current === was) shownRef.current = now.doc;
+    }
+    let program = programs.get(now.doc);
+    if (!program) {
+      const model = programModel(monaco, isa.language.id, now.source, now.breakpoints, (text, lines) => useStudio.getState().setSource(text, lines));
+      programs.set(now.doc, program = { model, revealed: null });
+    }
+    program.model.update(now.source, now.breakpoints); // what has happened on other pages, or in the margin
+    if (shownRef.current !== now.doc) {
+      if (shownRef.current !== null) programs.get(shownRef.current)?.model.leave(editor);
+      program.model.show(editor);
+      shownRef.current = now.doc;
+      decoRef.current = []; // they were in the other model
+    }
+    for (const [id, { model }] of programs) if (!now.open.some((o) => o.id === id)) { programs.delete(id); model.model.dispose(); }
+  };
+
   const onMount: OnMount = (editor, monaco) => {
     edRef.current = editor;
     monacoRef.current = monaco;
-    const unused = editor.getModel(), now = useStudio.getState(); // the wrapper always makes an empty model
-    if (program && leftAt !== now.doc) {
-      program.model.dispose();
-      program = revealed = null;
-    }
-    program ??= programModel(monaco, isa.language.id, now.source, now.breakpoints, (text, lines) => useStudio.getState().setSource(text, lines));
-    program.update(now.source, now.breakpoints); // what has happened on other pages
-    program.show(editor);
+    const unused = editor.getModel(); // the wrapper always makes an empty model
+    showProgram(editor, monaco);
     unused?.dispose();
     editor.onMouseDown((e) => {
       const t = e.target.type;
@@ -156,16 +178,13 @@ export default function CodeEditor() {
 
   // Before the wrapper's own cleanup, which takes the editor away
   useLayoutEffect(() => () => {
-    if (!edRef.current) return; // left before the editor was there, so the model is still that of an earlier visit
-    program?.leave(edRef.current);
-    leftAt = useStudio.getState().doc;
+    if (edRef.current && shownRef.current !== null) programs.get(shownRef.current)?.model.leave(edRef.current);
   }, []);
 
-  // What another program or a click in the margin changed. Typing has changed the model already
   useEffect(() => {
-    const now = useStudio.getState(); // not older than what was typed since
-    if (mounted) program?.update(now.source, now.breakpoints);
-  }, [source, breakpoints, mounted]);
+    if (mounted) showProgram(edRef.current!, monacoRef.current!);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the function reads the store
+  }, [doc, open, source, breakpoints, mounted]);
 
   // The next instruction. The breakpoints are in the model
   useEffect(() => {
@@ -175,9 +194,11 @@ export default function CodeEditor() {
       { range: new m.Range(pcLine, 1, pcLine, 1), options: { isWholeLine: true, className: 'pc-line', glyphMarginClassName: 'pc-glyph', glyphMarginHoverMessage: { value: 'Next instruction (PC)' }, stickiness: 1 } },
       { range: new m.Range(pcLine, 1, pcLine, 1000), options: { inlineClassName: 'pc-text', stickiness: 1 } },
     ] : []);
-    if (pcLine && pcLine !== revealed) ed.revealLineInCenterIfOutsideViewport(pcLine);
-    revealed = pcLine;
-  }, [breakpoints, pcLine, mounted]);
+    const program = programs.get(doc);
+    if (!program) return;
+    if (pcLine && pcLine !== program.revealed) ed.revealLineInCenterIfOutsideViewport(pcLine);
+    program.revealed = pcLine;
+  }, [doc, breakpoints, pcLine, mounted]);
 
   // assembler errors as squiggles
   useEffect(() => {
@@ -188,7 +209,7 @@ export default function CodeEditor() {
       startLineNumber: p.line!, endLineNumber: p.line!, startColumn: 1, endColumn: model.getLineMaxColumn(Math.min(p.line!, model.getLineCount())),
       message: p.message, severity: m.MarkerSeverity.Error,
     })));
-  }, [problems, mounted]);
+  }, [doc, problems, mounted]);
 
   return (
     <Editor

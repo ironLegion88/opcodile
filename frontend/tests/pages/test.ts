@@ -18,7 +18,8 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext }>({
   page: async ({ warm, viewport, baseURL }, run) => {
     const page = await warm.newPage(), errors: string[] = [];
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    page.on('pageerror', (e) => errors.push(String(e)));
+    // Monaco leaves this one uncaught when a program goes within 50 ms of a move of the cursor, for which it looks for equal words
+    page.on('pageerror', (e) => { if (String(e) !== 'Canceled: Canceled') errors.push(String(e)); });
     if (viewport) await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const goto = page.goto.bind(page);
@@ -30,9 +31,25 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext }>({
   },
 });
 
-/** Makes a program the draft that the next page opened in this tab starts with. */
-export const draft = (page: Page, source: string) => page.addInitScript((text) =>
-  localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'mine.s', source: text, exampleId: null, breakpoints: [] })), source);
+/** Where earlier releases kept the program. The app takes it over and opens it, which is the shortest way to have one. */
+const EARLIER = 'mips-studio.source.v1';
+const program = (name: string, source: string, breakpoints: number[]) => JSON.stringify({ fileName: name, source, exampleId: null, breakpoints });
+
+/** Makes a program the one that the next page opened in this tab starts with. */
+export const draft = (page: Page, source: string, name = 'mine.s', breakpoints: number[] = []) =>
+  page.addInitScript(([key, value]) => localStorage.setItem(key, value), [EARLIER, program(name, source, breakpoints)]);
+
+/** Gives the browser a program of the learner's, which the next page that is opened shows. The page must be at the site already. */
+export const write = (page: Page, name: string, source: string) => page.evaluate(([key, value]) => localStorage.setItem(key, value), [EARLIER, program(name, source, [])]);
+
+/** The program in the editor, as the browser keeps it; null if it is an example or an empty one as it came. */
+export const kept = (page: Page) => page.evaluate(() => {
+  const { left } = JSON.parse(sessionStorage.getItem('opcodile.layout.v1')!) as { left: { front: string } };
+  return JSON.parse(localStorage.getItem(`opcodile.doc.v1.${left.front}`)!) as { name: string; source: string; breakpoints: number[] } | null;
+});
+
+/** The header's list of programs. */
+export const programs = (page: Page) => page.getByRole('combobox', { name: 'Program', exact: true });
 
 /** Opens an address and waits until the simulator has assembled the program, or stepped to where the link says, and the page shows it. */
 export async function open(page: Page, address: string) {
