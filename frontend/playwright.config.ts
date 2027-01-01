@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 import type { Options } from './tests/pages/test';
 
-const PORT = 3105;
+const PORT = 3105, REFERENCES = ['look.spec.ts', 'texts.spec.ts'];
 
 /**
  * Tests of the built site, served as it is in public. In Chrome: npm run build && npm run test:pages. In the others, which
@@ -20,10 +20,10 @@ export default defineConfig<object, Options>({
   use: { baseURL: `http://127.0.0.1:${PORT}`, viewport: { width: 1440, height: 900 }, contextOptions: { reducedMotion: 'reduce' } },
   projects: [
     { name: 'chrome', use: { channel: 'chrome' } },
-    // The pictures are of Chrome's drawing
-    { name: 'firefox', use: { browserName: 'firefox' }, testIgnore: 'look.spec.ts' },
+    // Without the references: the pictures are of Chrome's drawing, and each browser breaks the text of a page into other lines
+    { name: 'firefox', use: { browserName: 'firefox' }, testIgnore: REFERENCES },
     // The engine of Safari. It says that it runs on a Mac, where the editor has other shortcuts than the tests press
-    { name: 'webkit', use: { browserName: 'webkit', agent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' }, testIgnore: 'look.spec.ts' },
+    { name: 'webkit', use: { browserName: 'webkit', agent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' }, testIgnore: REFERENCES },
   ],
   webServer: { command: `npx wrangler dev --ip 127.0.0.1 --port ${PORT}`, url: `http://127.0.0.1:${PORT}`, timeout: 120_000, reuseExistingServer: false },
 });
