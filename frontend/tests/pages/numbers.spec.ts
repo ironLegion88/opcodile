@@ -23,3 +23,18 @@ test('the hot spots of Profile agree with where the cycles went', async ({ page 
   await lost.evaluate((el) => document.querySelector('#content')!.scrollTo({ top: el.getBoundingClientRect().top }));
   await expect(lost).toBeInViewport({ ratio: 1 }); // without scrolling sideways
 });
+
+test('the Stack tab shows the newest frames of a deep recursion', async ({ page }) => {
+  // 40 calls, and the breakpoint is where the last one begins to return
+  await page.addInitScript((source) => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'deep.s', source, exampleId: null, breakpoints: [14] })), [
+    '.text', 'main:', 'li $a0, 39', 'jal down', 'li $v0, 10', 'syscall', 'down:', 'addi $sp, $sp, -8', 'sw $ra, 4($sp)', 'beq $a0, $zero, back', 'addi $a0, $a0, -1', 'jal down', 'back:', 'lw $ra, 4($sp)', 'addi $sp, $sp, 8', 'jr $ra',
+  ].join('\n'));
+  await open(page, '/');
+  await page.keyboard.press('F5');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Paused at line 14/);
+  await page.getByRole('tab', { name: 'Stack' }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Stack' });
+  await expect(panel.getByText('320 bytes in use')).toBeVisible();
+  await expect(panel.getByRole('cell', { name: '$sp', exact: true })).toBeVisible();
+  await expect(panel.getByText('37 words between these are not shown.')).toBeVisible();
+});

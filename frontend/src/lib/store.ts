@@ -14,6 +14,8 @@ export const TABS = [
   { id: 'console', label: 'Console' },
 ] as const;
 export type Theme = 'light' | 'dark';
+/** The choices for how many instructions a second autoStep() executes. */
+export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
 
 /** A program as the browser keeps it. */
 interface Program { fileName: string; source: string; exampleId: string | null; breakpoints: number[] }
@@ -43,6 +45,10 @@ interface Store {
   seed: number | null;
   engineStatus: EngineStatus;
   busy: boolean;
+  /** The program steps by itself, see autoStep(). Between two steps, and while it waits for input, the machine is not "running". */
+  stepping: boolean;
+  /** Steps a second, one of `SPEEDS`. */
+  speed: number;
   /** A change of configuration is taking long: the whole run so far is timed again. */
   applying: boolean;
   /** `offline` marks the "can't reach the simulator" notice, which goes when the simulator is ready again. */
@@ -65,6 +71,12 @@ interface Store {
   ensureLoaded: () => Promise<boolean>;
   step: () => Promise<void>;
   stepBack: () => Promise<void>;
+  /**
+   * Goes on stepping, `speed` times a second, until a breakpoint, the end, an error, pause(), or another program. It waits
+   * for input together with the program. Each step shows what step() shows.
+   */
+  autoStep: () => Promise<void>;
+  setSpeed: (speed: number) => void;
   run: () => Promise<void>;
   pause: () => Promise<void>;
   reset: () => Promise<void>;
@@ -84,12 +96,14 @@ const SOURCE_KEY = 'mips-studio.source.v1';
 const REPLACED_KEY = 'mips-studio.replaced.v1';
 const THEME_KEY = 'mips-studio.theme';
 const CONFIG_KEY = 'mips-studio.config.v1';
+const SPEED_KEY = 'mips-studio.speed.v1';
 const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
 const NEW_NAME = 'untitled.s';
 const programOf = ({ fileName, source, exampleId, breakpoints }: Program): Program => ({ fileName, source, exampleId, breakpoints });
-const programOfExample = (e: Example): Program => ({ fileName: e.file, source: e.source, exampleId: e.id, breakpoints: e.breakpoints });
+/** The list of breakpoints is a new one each time, so that the editor draws the marks again. */
+const programOfExample = (e: Example): Program => ({ fileName: e.file, source: e.source, exampleId: e.id, breakpoints: [...e.breakpoints] });
 const saveDraft = (p: Program) => safeSet(SOURCE_KEY, JSON.stringify(programOf(p)));
 const savedProgram = (key: string): Program | null => {
   try {
@@ -100,6 +114,10 @@ const savedProgram = (key: string): Program | null => {
 /** The simulator behind the store. Pages use it directly for what leaves the machine alone: assembling other text, reading memory. */
 export const engine = createEngine();
 
+/** Goes up when autoStep() begins and when something stops it, so that each call knows whether it is still wanted. */
+let walks = 0;
+/** The automatic step that the machine is at, or the last one. It never rejects. */
+let atStep: Promise<void> = Promise.resolve();
 let assembleTimer: ReturnType<typeof setTimeout> | null = null;
 /** The assembly in progress, shared by everyone who asks for one meanwhile. */
 let assembling: Promise<AssembleResult | null> | null = null;
@@ -165,11 +183,12 @@ export const useStudio = create<Store>((set, get) => {
     });
   };
 
+  /** Where the program stops: at the first instruction of each line with a breakpoint. */
+  const breakpointAddresses = () => get().breakpoints.flatMap((l) => addressesForLine(get().assembled, l).slice(0, 1));
+
   const syncBreakpoints = async () => {
-    const { assembled, breakpoints } = get();
-    if (!assembled) return;
-    const addrs = breakpoints.flatMap((l) => addressesForLine(assembled, l).slice(0, 1));
-    try { await engine.setBreakpoints(addrs); } catch { /* reported by the next call */ }
+    if (!get().assembled) return;
+    try { await engine.setBreakpoints(breakpointAddresses()); } catch { /* reported by the next call */ }
   };
 
   const restoreConfig = async () => {
@@ -196,13 +215,48 @@ export const useStudio = create<Store>((set, get) => {
     } catch { /* interrupted again; the next "ready" does this over */ }
   };
 
+  /** Also stops an autoStep() that still waits for the program to be loaded. */
+  const stopStepping = () => {
+    walks++;
+    if (get().stepping) set({ stepping: false });
+  };
+
+  /** Whether automatic steps end where the machine is now. */
+  const stopsHere = () => {
+    const { sim } = get();
+    return sim?.state === 'finished' || sim?.state === 'error' || (sim?.state === 'paused' && breakpointAddresses().includes(sim.pc));
+  };
+
+  /** Puts the program at its start, or the machine if the program has errors. */
+  const startOver = async () => {
+    try {
+      const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
+      if (r) {
+        await loadProgram(r, get().source);
+      } else {
+        accept(await engine.reset());
+      }
+    } catch (e) { fail(e); }
+  };
+
+  /** Has the program in the machine, from its start if it had ended. */
+  const readyToGoOn = async (): Promise<boolean> => {
+    if (!(await get().ensureLoaded())) return false;
+    const st = get().sim?.state;
+    if (st !== 'finished' && st !== 'error') return true;
+    await startOver();
+    return get().ensureLoaded();
+  };
+
   /** After a change of the program: a run of the old one has nothing left to show. */
   const endOldRun = () => {
+    stopStepping();
     if (get().sim?.state === 'running' && !isLive(get())) void get().pause();
   };
 
   /** The engine stopped or starts anew: the machine and its program are gone. */
   const forgetMachine = () => {
+    if (get().stepping) stopStepping(); // one that waits for the simulator to start goes on waiting
     if (get().sim) set({ sim: null, prev: null, loadedFor: null });
   };
 
@@ -215,6 +269,7 @@ export const useStudio = create<Store>((set, get) => {
   const replaceWith = (next: Program) => {
     const present = programOf(get());
     if (isOwn(present) && present.source !== next.source) setReplaced(present);
+    stopStepping();
     set({ ...programOf(next), seed: null, loadedFor: null });
   };
 
@@ -232,7 +287,7 @@ export const useStudio = create<Store>((set, get) => {
     replaced: null,
     assembled: null, assembledFor: null, problems: [], loadedFor: null, loadedSeed: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
-    breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, applying: false, notice: null, consoleUnread: false,
+    breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
     theme: 'light', inspector: 'registers',
 
     init: () => {
@@ -241,6 +296,8 @@ export const useStudio = create<Store>((set, get) => {
       if (replaced && replaced.source !== get().source) set({ replaced }); // a link leaves the draft alone, so it can be both
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
+      const speed = Number(safeGet(SPEED_KEY));
+      if (SPEEDS.some((s) => s === speed)) set({ speed });
       engine.start({
         onState: accept,
         onStatus: (status) => {
@@ -334,7 +391,7 @@ export const useStudio = create<Store>((set, get) => {
 
     // The shortcuts come here too, when the buttons are disabled
     step: async () => {
-      if (get().busy || get().sim?.state === 'running') return;
+      if (get().busy || get().stepping || get().sim?.state === 'running') return;
       set({ busy: true });
       try {
         if (!(await get().ensureLoaded())) { set({ busy: false }); return; }
@@ -348,7 +405,7 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     stepBack: async () => {
-      if (get().busy || !isLive(get()) || get().sim?.state === 'running') return;
+      if (get().busy || get().stepping || !isLive(get()) || get().sim?.state === 'running') return;
       set({ busy: true });
       try {
         const s = await engine.stepBack();
@@ -358,16 +415,43 @@ export const useStudio = create<Store>((set, get) => {
       set({ busy: false });
     },
 
+    autoStep: async () => {
+      if (get().busy || get().stepping || get().sim?.state === 'running') return;
+      const walk = ++walks;
+      set({ busy: true });
+      let ready = false;
+      try { ready = await readyToGoOn(); } catch (e) { report(e); }
+      set({ busy: false });
+      if (!ready || walk !== walks || !isLive(get())) return; // edited, reset or replaced meanwhile
+      set({ stepping: true, notice: get().notice?.kind === 'info' ? null : get().notice });
+      if (get().sim?.state === 'input_wait') set({ inspector: 'console' });
+      const goesOn = () => get().stepping && walk === walks;
+      while (goesOn()) {
+        const began = performance.now();
+        if (get().sim?.state !== 'input_wait') {
+          atStep = engine.step().then(accept, (e) => { if (goesOn()) stopStepping(); report(e); });
+          await atStep;
+          if (goesOn() && stopsHere()) stopStepping();
+        }
+        // In short waits, so that another speed counts at once
+        for (let left = 1; goesOn() && left > 0;) {
+          left = began + 1000 / get().speed - performance.now();
+          if (left > 0) await new Promise((done) => setTimeout(done, Math.min(left, 100)));
+        }
+      }
+    },
+
+    setSpeed: (speed) => {
+      safeSet(SPEED_KEY, String(speed));
+      set({ speed });
+    },
+
     run: async () => {
       if (get().busy) return;
+      if (get().stepping) await get().pause();
       set({ busy: true });
       try {
-        if (!(await get().ensureLoaded())) { set({ busy: false }); return; }
-        const st = get().sim?.state;
-        if (st === 'finished' || st === 'error') {
-          await get().reset();
-          if (!(await get().ensureLoaded())) { set({ busy: false }); return; }
-        }
+        if (!(await readyToGoOn())) { set({ busy: false }); return; }
         if (get().sim?.state === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
         const s = get().sim;
         if (s) set({ sim: { ...s, state: 'running', error: null }, notice: get().notice?.kind === 'info' ? null : get().notice });
@@ -380,22 +464,27 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     pause: async () => {
+      if (get().stepping) {
+        // Between two steps the machine has stopped already. During one, nothing else may begin before its state is here
+        stopStepping();
+        set({ busy: true });
+        await atStep;
+        set({ busy: false });
+        return;
+      }
       try { accept(await engine.pause()); } catch (e) { fail(e); }
     },
 
     reset: async () => {
-      try {
-        const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
-        if (r) {
-          await loadProgram(r, get().source);
-        } else {
-          accept(await engine.reset());
-        }
-      } catch (e) { fail(e); }
+      stopStepping();
+      await startOver();
     },
 
     provideInput: async (value) => {
-      try { accept(await engine.input(value)); } catch (e) { fail(e); }
+      try {
+        accept(await engine.input(value));
+        if (get().stepping && stopsHere()) stopStepping(); // the input ended the syscall, without another step
+      } catch (e) { fail(e); }
     },
 
     toggleBreakpoint: (line) => {

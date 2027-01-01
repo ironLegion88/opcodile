@@ -5,7 +5,7 @@ import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react'
 // Served from /public/monaco (copied from node_modules by scripts/copy-monaco.mjs), never a CDN.
 loader.config({ paths: { vs: `${process.env.NEXT_PUBLIC_BASE_PATH}/monaco/vs` } });
 import { useEffect, useRef, useState } from 'react';
-import { referenceOf, statement } from '@/isa/derive';
+import { mnemonicOf, referenceOf } from '@/isa/derive';
 import type { IsaModule } from '@/isa/types';
 import { useIsa, useStudio, isLive, lineForAddress } from '@/lib/store';
 
@@ -80,14 +80,12 @@ function setupLanguage(monaco: Monaco, { language, table, registers: { gpr } }: 
         const register = Object.entries(gpr.names).find(([, name]) => name.endsWith(word.word) && upTo.endsWith(name));
         if (register) return { contents: [{ value: `**${register[1]}** · register ${register[0]}` }, { value: gpr.roles[Number(register[0])] }] };
       }
-      const mn = statement(line, language).match(/^[a-z][a-z0-9.]*/)?.[0];
-      if (!mn) return null;
-      const startCol = line.indexOf(mn) + 1;
-      if (position.column < startCol || position.column > startCol + mn.length) return null;
-      const ref = reference.get(mn);
+      const mnemonic = mnemonicOf(line, language), ref = mnemonic && reference.get(mnemonic.name);
       if (!ref) return null;
+      const startCol = mnemonic.at + 1, endCol = startCol + mnemonic.name.length;
+      if (position.column < startCol || position.column > endCol) return null;
       return {
-        range: new monaco.Range(position.lineNumber, startCol, position.lineNumber, startCol + mn.length),
+        range: new monaco.Range(position.lineNumber, startCol, position.lineNumber, endCol),
         contents: [
           { value: `\`${ref.syntax}\` · ${ref.format === 'pseudo' ? 'pseudo-instruction' : ref.format + '-format'}` },
           { value: ref.does + (ref.note ? `\n\n${ref.note}` : '') },

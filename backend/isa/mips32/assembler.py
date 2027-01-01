@@ -717,12 +717,18 @@ class MipsAssembler:
             except ValueError:
                 self._add_error(line_num, f"Invalid jump target: '{target_str}' is not a defined label or a valid address.", original_text)
                 return None
+        if not -(1 << 31) <= target_addr <= 0xFFFFFFFF:
+            self._add_error(line_num, f"Jump target address '{target_str}' does not fit in 32 bits.", original_text)
+            return None
         if target_addr % 4 != 0:
             self._add_error(line_num, f"Jump target address 0x{target_addr:08x} is not word-aligned.", original_text)
             return None
-        if (address & 0xF0000000) != (target_addr & 0xF0000000):
-            # Some assemblers reject this; it is allowed here, with a warning in the log
-            logger.warning(f"Warning line {line_num}: Jump target 0x{target_addr:08x} crosses 256MB boundary from 0x{address:08x}.")
+        target_addr &= 0xFFFFFFFF
+        pc_plus_4 = (address + 4) & 0xFFFFFFFF
+        if (pc_plus_4 & 0xF0000000) != (target_addr & 0xF0000000):
+            self._add_error(line_num, f"Jump target address 0x{target_addr:08x} is outside the 256MB region of "
+                                      f"PC+4 (0x{pc_plus_4:08x}).", original_text)
+            return None
         return (target_addr >> 2) & 0x03FFFFFF
 
     def _parse_operand(self, type_name, text, instr, address, line_num, original_text):

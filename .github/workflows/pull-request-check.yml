@@ -1,0 +1,80 @@
+name: Pull request check
+
+# Adds the label "closer look" to a pull request from outside if something about it stands out. The reasons are in the
+# summary of the run. It never closes a pull request and never comments on one: a person decides.
+#
+# pull_request_target gives the token of this repository to a run for a fork, which a label needs. That is safe only
+# while nothing here checks out, builds or runs what the pull request contains, and while its texts reach a shell only
+# through the environment. The workflow and the script come from the default branch, so a pull request cannot change them.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  origin:
+    name: Where it comes from
+    if: ${{ !github.event.pull_request.draft && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      # It takes its label away again if all is well, so the other job, which may add the same label, runs after it
+      - uses: peakoss/anti-slop@5de8894f2b5a196bd261fd7a4cdd275218c0284e # v0.4.0
+        with:
+          close-pr: false
+          lock-pr: false
+          failure-add-pr-labels: closer look
+          exempt-label: ""
+          max-failures: 3
+          blocked-target-branches: main
+          require-linked-issue: true
+          # Names and profiles say nothing about a change
+          detect-spam-usernames: false
+          min-profile-completeness: 0
+          # The other job looks at the change itself
+          blocked-paths: ""
+          max-code-references: 0
+          max-added-comments: 0
+
+  change:
+    name: What it changes
+    needs: origin
+    if: ${{ !cancelled() && needs.origin.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Look at the change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --quiet origin "$BASE" "refs/pull/$NUMBER/head"
+          python3 tools/check_pull_request.py "$BASE" "$HEAD" > found.md
+          if [ -s found.md ]; then
+            cat found.md >> "$GITHUB_STEP_SUMMARY"
+            gh api --silent "repos/$REPOSITORY/issues/$NUMBER/labels" -f "labels[]=closer look"
+          else
+            echo "Nothing stands out." >> "$GITHUB_STEP_SUMMARY"
+          fi

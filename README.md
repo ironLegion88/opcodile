@@ -34,6 +34,7 @@ It's a web app built for people learning computer architecture on their own. The
 
 - A Monaco editor with MIPS syntax highlighting, hover help for instructions, and breakpoints in the gutter (F9)
 - Run or continue (F5), step (F10) and step back (Shift+F10), with up to 1,000 steps of exact undo
+- Automatic steps at a speed you choose, from one in two seconds to 20 a second, to watch a program go by
 - The instruction at the PC, spelled out in register-transfer form: `$t0 ← ($a0 < 2) ? 1 : 0`
 - Inspector tabs for registers (hex, signed, unsigned), the stack, data memory, the console, the FPU and CP0
 - A console for program output and input (integers, floats, doubles, strings and characters)
@@ -151,7 +152,7 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 
 ```text
 isa/mips32/               instructions.toml, the instruction table; registers.toml; environment.toml, the memory map, exceptions and syscalls; generated table.json and golden.json
-tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; session_script.py prints the answer to every kind of request
+tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; check_pull_request.py points out what a change does beyond its purpose; session_script.py prints the answer to every kind of request
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    base.py, what an instruction set must provide; bit-field helpers

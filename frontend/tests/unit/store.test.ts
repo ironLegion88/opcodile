@@ -135,6 +135,17 @@ describe('editing', () => {
     expect(app()).toMatchObject({ source: example.source, loadedFor: example.source, breakpoints: example.breakpoints, sim: { state: 'loaded' } });
     expect(engine.setBreakpoints.mock.lastCall?.[0]).toHaveLength(example.breakpoints.length);
   });
+
+  it('gives an example that is opened again a new list of breakpoints, which makes the editor draw the marks', async () => {
+    const { app } = await openWith(THREE);
+    const example = EXAMPLES.find((e) => e.breakpoints.length > 0)!;
+    app().openExample(example.id);
+    const { breakpoints } = app();
+    app().setSource(`${example.source}\n# more`, [...breakpoints]);
+    app().openExample(example.id);
+    expect(app().breakpoints).toEqual(breakpoints);
+    expect(app().breakpoints).not.toBe(breakpoints);
+  });
 });
 
 describe('a program of the user that another one replaces', () => {
@@ -293,6 +304,200 @@ describe('stepping', () => {
     engine.step.mockRejectedValueOnce(new EngineError('refused', 'Not now'));
     await app().step();
     expect(app()).toMatchObject({ busy: false, notice: { kind: 'error', text: 'Not now' } });
+  });
+});
+
+describe('stepping automatically', () => {
+  const LOOP = Array.from({ length: 12 }, (_, i) => `line${i}`).join('\n');
+  /** The app after the first of its automatic steps, on a clock that the test moves. */
+  async function stepping(source = LOOP, breakpoints: number[] = [], speed = 1) {
+    const all = await openWith(source, breakpoints);
+    vi.useFakeTimers();
+    all.app().setSpeed(speed);
+    void all.app().autoStep();
+    await vi.advanceTimersByTimeAsync(0);
+    return { ...all, steps: () => all.app().sim?.steps, pass: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  }
+
+  it('steps at once and then at the chosen speed, to the end of the program', async () => {
+    const { app, engine, steps, pass } = await stepping(THREE, [], 2);
+    expect(app()).toMatchObject({ stepping: true, busy: false });
+    expect(steps()).toBe(1);
+    await pass(490);
+    expect(steps()).toBe(1);
+    await pass(20);
+    expect(steps()).toBe(2);
+    expect(app().prev?.steps).toBe(1); // what changed is what this one step changed
+    await pass(5000);
+    expect(app()).toMatchObject({ stepping: false, sim: { state: 'finished', steps: 3 } });
+    expect(engine.step).toHaveBeenCalledTimes(3);
+    expect(engine.run).not.toHaveBeenCalled();
+  });
+
+  it('takes the time of a slow step off the wait after it, and never asks for two at once', async () => {
+    const { engine, steps, pass } = await stepping(LOOP, [], 2);
+    const answers: (() => void)[] = [], step = engine.step.getMockImplementation()!;
+    engine.step.mockImplementation((n) => new Promise((done) => { answers.push(() => done(step(n))); }));
+    await pass(500);
+    expect(answers).toHaveLength(1);
+    await pass(400);
+    answers[0]();
+    await pass(90);
+    expect(answers).toHaveLength(1);
+    await pass(20);
+    expect(answers).toHaveLength(2);
+    await pass(3000);
+    expect(answers).toHaveLength(2);
+    expect(steps()).toBe(2);
+  });
+
+  it('takes another speed during a wait, and remembers it', async () => {
+    const { app, steps, pass } = await stepping(LOOP, [], 0.5);
+    await pass(300);
+    app().setSpeed(10);
+    await pass(100);
+    expect(steps()).toBe(2);
+    await pass(200);
+    expect(steps()).toBe(4);
+    app().pause();
+    vi.useRealTimers();
+    expect((await open()).app().speed).toBe(10);
+    storage.set('mips-studio.speed.v1', '1000');
+    expect((await open()).app().speed).toBe(1);
+  });
+
+  it('stops before a line with a breakpoint, and goes on from there', async () => {
+    const { app, steps, pass } = await stepping(LOOP, [4]);
+    await pass(9000);
+    expect(app()).toMatchObject({ stepping: false, sim: { state: 'paused', steps: 3 } });
+    void app().autoStep();
+    await pass(1000);
+    expect(app().stepping).toBe(true);
+    expect(steps()).toBe(5);
+  });
+
+  it('stops when paused, where the step at that moment ends', async () => {
+    const { app, engine, steps, pass } = await stepping();
+    const answer = later<ReturnType<typeof machine>>();
+    engine.step.mockReturnValueOnce(answer.promise);
+    await pass(1000);
+    void app().pause();
+    expect(app()).toMatchObject({ stepping: false, busy: true });
+    await app().step(); // too early: the state is not here yet
+    await app().run();
+    await app().autoStep();
+    answer.resolve(machine({ state: 'paused', steps: 2 }));
+    await pass(5000);
+    expect(steps()).toBe(2);
+    expect(app()).toMatchObject({ stepping: false, busy: false });
+    expect(engine.step).toHaveBeenCalledTimes(2);
+    expect(engine.run).not.toHaveBeenCalled();
+    expect(engine.pause).not.toHaveBeenCalled();
+  });
+
+  it('is one walk, also when it is stopped and started again during a wait', async () => {
+    const { app, engine, pass } = await stepping();
+    await app().autoStep();
+    expect(engine.step).toHaveBeenCalledTimes(1);
+    await app().pause();
+    void app().autoStep();
+    await pass(2500);
+    expect(engine.step).toHaveBeenCalledTimes(4);
+  });
+
+  it('leaves no room for a step by hand, but Run takes over', async () => {
+    const { app, engine, pass } = await stepping();
+    await app().step();
+    await app().stepBack();
+    expect(engine.step).toHaveBeenCalledTimes(1);
+    expect(engine.stepBack).not.toHaveBeenCalled();
+    await app().run();
+    await pass(3000);
+    expect(app()).toMatchObject({ stepping: false, sim: { state: 'running' } });
+    expect(engine.step).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for input with the program and goes on after it', async () => {
+    const { app, engine, pass } = await stepping();
+    engine.step.mockImplementationOnce(async () => engine.current = { ...engine.current, state: 'input_wait' });
+    await pass(4000);
+    expect(app()).toMatchObject({ stepping: true, inspector: 'console', sim: { state: 'input_wait' } });
+    expect(engine.step).toHaveBeenCalledTimes(2);
+    await app().provideInput('5');
+    await pass(1000);
+    expect(engine.step).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops where the input leads to: at a breakpoint or an error', async () => {
+    for (const [after, notice] of [[{ state: 'paused', pc: 0x00400008 }, null], [{ state: 'error', error: 'Address error' }, 'Address error']] as const) {
+      const { app, engine, pass } = await stepping(LOOP, [3]);
+      engine.step.mockImplementationOnce(async () => engine.current = { ...engine.current, state: 'input_wait' });
+      await pass(1000);
+      engine.input.mockImplementationOnce(async () => engine.current = { ...engine.current, ...after });
+      await app().provideInput('5');
+      expect(app().stepping).toBe(false);
+      await pass(3000);
+      expect(engine.step).toHaveBeenCalledTimes(2);
+      expect(app().notice?.text ?? null).toBe(notice);
+      vi.useRealTimers();
+      storage.clear();
+    }
+  });
+
+  it('does not begin with a program that is edited, replaced or reset while it is loaded', async () => {
+    for (const change of ['setSource', 'newFile', 'reset'] as const) {
+      const { app, engine } = await openWith(LOOP);
+      const answer = later<ReturnType<typeof machine>>();
+      engine.load.mockReturnValueOnce(answer.promise);
+      const start = app().autoStep();
+      await settled();
+      expect(engine.load).toHaveBeenCalledTimes(1);
+      if (change === 'setSource') app().setSource('other'); else void app()[change]();
+      answer.resolve(machine({ state: 'loaded' }));
+      await start;
+      expect(app(), change).toMatchObject({ stepping: false, busy: false });
+      expect(engine.step).not.toHaveBeenCalled();
+      storage.clear();
+    }
+  });
+
+  it('starts over when the program has ended', async () => {
+    const { app, engine, steps, pass } = await stepping(THREE);
+    await pass(5000);
+    void app().autoStep();
+    await pass(0);
+    expect(engine.load).toHaveBeenCalledTimes(2);
+    expect(steps()).toBe(1);
+  });
+
+  it('ends with an edit, another program, a reset, an error or the simulator', async () => {
+    const ends: ((all: Awaited<ReturnType<typeof stepping>>) => unknown)[] = [
+      ({ app }) => app().setSource('other'),
+      ({ app }) => app().openExample(EXAMPLES[1].id),
+      ({ app }) => app().newFile(),
+      ({ app }) => app().reset(),
+      ({ engine }) => engine.step.mockImplementationOnce(async () => machine({ state: 'error', error: 'Address error' })),
+      ({ engine, EngineError }) => engine.step.mockRejectedValueOnce(new EngineError('unreachable', 'no answer')),
+      ({ engine }) => engine.status({ phase: 'failed', message: 'It stopped.' }),
+    ];
+    for (const end of ends) {
+      const all = await stepping();
+      end(all);
+      await all.pass(1000);
+      expect(all.app().stepping, String(end)).toBe(false);
+      const { length } = all.engine.step.mock.calls;
+      await all.pass(3000);
+      expect(all.engine.step.mock.calls.length, String(end)).toBe(length);
+      vi.useRealTimers();
+      storage.clear();
+    }
+  });
+
+  it('does not start with errors in the program', async () => {
+    const { app, engine } = await stepping('bad');
+    expect(app().stepping).toBe(false);
+    expect(app().notice?.text).toContain('Fix the error');
+    expect(engine.step).not.toHaveBeenCalled();
   });
 });
 

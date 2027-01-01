@@ -85,6 +85,7 @@ The stack grows toward lower addresses. Pushing a frame is addi $sp, $sp, -8 fol
 Open the recursive factorial, keep the Stack tab visible, and press Run: it stops at the push on every call. Each stop adds two words, and the Stack tab labels the saved $ra with the line it will return to.
 Step, run, and step back
 Step (F10) runs one instruction and stops. The editor highlights the next line, the figure redraws the path that instruction will take, and every register or memory word it changed shows its old value struck through beside the new one.
+Auto, the double arrow beside Step, goes on stepping at the speed you choose next to it, so you can watch a loop go round. It stops at a breakpoint and at the end; Pause (F5) stops it anywhere.
 Run (F5) keeps going until the program ends, waits for input, or reaches a breakpoint. Click a line number to set one.
 Step back (Shift+F10) undoes one instruction exactly, up to a thousand of them. When you are lost, step back until things make sense again, then step forward slowly.
 Console input and output

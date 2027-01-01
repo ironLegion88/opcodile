@@ -388,8 +388,8 @@ class MipsSimulator(MachineBase):
             delta["timing"] = self.timing.record(record)
             if not self.exec_trace_truncated:
                 if delta["blocks"]:
-                    # Replaying needs no syscall data, and a loop reading a file would fill the memory with it
-                    record = RetireRecord(record.pc, instruction, record.next_pc)
+                    # Keep the result registers for timing replay, but not the bytes read from a file.
+                    record = RetireRecord(record.pc, instruction, record.next_pc, gpr=record.gpr, fpr=record.fpr)
                 self.exec_trace.append(record)
                 if len(self.exec_trace) > MAX_RETAINED_TRACE:
                     self.exec_trace_truncated = True
@@ -817,6 +817,9 @@ class MipsSimulator(MachineBase):
         else:
             self._last_env["in"] = input_data
             self._complete_record(delta["record"], delta)
+            # The waiting instruction was timed before it wrote its result. It is still the last one.
+            self.timing.undo(delta["timing"])
+            delta["timing"] = self.timing.record(delta["record"])
         return taken
 
     def _provide_input(self, input_data):
@@ -920,6 +923,15 @@ class MipsSimulator(MachineBase):
             "memory": [dict(m) for m in d.get("mem_writes", [])[:SHOWN_WRITES]],
         }
 
+    def _stack_view(self):
+        """The addresses of the stack's words that the state shows: all of them down to 32 below the stack pointer. Of a
+        stack with more than 128, the 32 oldest and the 96 around the pointer."""
+        top = STACK_START + 4
+        pointer = self.registers[STACK_POINTER] & ~3
+        if not 0 < pointer <= top: pointer = STACK_START
+        words = range(max(0, pointer - 32 * 4), top, 4)
+        return words if len(words) <= 128 else [*range(words.start, pointer + 64 * 4, 4), *words[-32:]]
+
     def get_state(self):
         """Returns a dictionary representing the current state of the simulator."""
         # --- Prepare Memory View ---
@@ -929,16 +941,6 @@ class MipsSimulator(MachineBase):
         data_view_start = self.data_base
         data_view_end_desired = min(self.data_base + 256, _word_align(self.data_base + len(self.data_segment)) + 128)
         data_view_end = min(data_view_end_desired, data_view_start + (MAX_MEM_WORDS // 2) * 4)
-        stack_view_top = STACK_START + 4
-        sp_val = self.registers[STACK_POINTER]
-        # Calculate stack bottom safely
-        if sp_val <= 0 or sp_val > STACK_START + 4: stack_view_bottom_desired = STACK_START - 128
-        else: stack_view_bottom_desired = sp_val - 128
-        stack_view_bottom = max(0, stack_view_bottom_desired)
-        stack_view_bottom = min(stack_view_bottom, stack_view_top)
-        if (stack_view_top - stack_view_bottom) // 4 > (MAX_MEM_WORDS // 2):
-             stack_view_bottom = stack_view_top - (MAX_MEM_WORDS // 2) * 4
-             stack_view_bottom = max(0, stack_view_bottom)
 
         # Add data segment view words (aligned)
         word_count = 0
@@ -950,17 +952,10 @@ class MipsSimulator(MachineBase):
                 word_count += 1
                 if word_count >= (MAX_MEM_WORDS // 2): break
 
-        # Add stack view words (aligned)
-        stack_word_count = 0
-        max_stack_words = MAX_MEM_WORDS - word_count
-        addr_range = range(stack_view_bottom, stack_view_top, 4)
-        for addr in addr_range:
-             if addr % 4 == 0 and addr >= 0 and addr < 0x80000000 and stack_word_count < max_stack_words:
-                 if addr not in mem_view:
-                      try: mem_view[addr] = self.read_memory_unsigned(addr, 4)
-                      except: mem_view[addr] = 0
-                      stack_word_count += 1
-             if stack_word_count >= max_stack_words: break
+        for addr in self._stack_view():
+            if addr not in mem_view:
+                try: mem_view[addr] = self.read_memory_unsigned(addr, 4)
+                except AddressError: pass   # $sp can point anywhere, also where a load would fail
 
         # --- Return State Dictionary ---
         state_data = {

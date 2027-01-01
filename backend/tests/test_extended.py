@@ -15,6 +15,7 @@ from backend.isa.mips32.assembler import MipsAssembler
 from backend.isa.mips32.disassembler import MipsDisassembler
 from backend.isa.mips32.machine import MipsSimulator, TEXT_START, DATA_START
 from backend.isa.mips32.fpu import float_to_bits32, double_to_bits64
+from backend.isa.mips32.semantics import AddressError
 from backend.timing_model import ConfigError, default_config
 
 
@@ -508,6 +509,22 @@ def test_exception_sets_cp0_registers_and_exl():
     state = sim.step_backward()
     assert state["state"] == "paused" and state["error"] is None
     assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0x0000ff11 and state["cp0"]["count"] == 2
+
+
+@pytest.mark.parametrize("before, instruction, expected", [
+    (0x0300, "lw $t1, 1($zero)", 0x0010),
+    (0x8300, "break", 0x8024),
+])
+def test_exception_clears_software_interrupts_only(before, instruction, expected):
+    sim = build(f"""
+        li $t0, {before:#x}
+        mtc0 $t0, $13
+        {instruction}
+    """)
+    state = sim.run()
+    assert state["state"] == "error"
+    assert state["cp0"]["cause"] == expected
+    assert sim.step_backward()["cp0"]["cause"] == before
 
 
 def test_mul_special2_assemble_execute_disassemble():
@@ -1368,9 +1385,13 @@ def test_run_endpoint_streams_throttled_updates_and_final_state(client):
         assert client.get("/api/simulate/state").get_json()["state"] == "running"
         app_module.socketio.sleep(0.6)
         client.post("/api/simulate/pause", json={})
-        app_module.socketio.sleep(0.2)
+        updates = []
+        while time.monotonic() - start < 10 and not (updates and updates[-1]["state"] != "running"):
+            app_module.socketio.sleep(0.01)     # a busy machine can take a while to send the last one
+            updates += [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
         elapsed = time.monotonic() - start
-        updates = [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
+        app_module.socketio.sleep(0.2)          # nothing may follow it
+        updates += [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
         assert 2 <= len(updates) <= elapsed / 0.05 + 3
         assert updates[-1]["state"] == "paused" and updates[-1]["steps"] > 0
         assert all(u["state"] == "running" for u in updates[:-1])
@@ -1819,3 +1840,40 @@ def test_a_computed_nan_is_the_canonical_one(operation, a, b):
         single, double = double, single
     assert result(f"{to_single} $f6, {operands}", single, [6]) == [0x7fc00000]
     assert result(f"{to_double} $f6, {operands}", double, [7, 6]) == [0x7ff80000, 0]
+
+
+def test_a_deep_stack_shows_its_first_words_and_those_around_the_pointer():
+    sim = build("""
+        li   $t0, 100
+    push:
+        addi $sp, $sp, -8
+        sw   $t0, 0($sp)
+        addi $t0, $t0, -1
+        bne  $t0, $zero, push
+    """)
+    top = sim.registers[29]
+    state = sim.run()
+    sp, view = state["registers"][29], state["memory_view"]
+    assert sp == top - 800
+    words = [a for a in view if a >= 0x7fff0000]
+    assert len(words) == 128
+    assert [view[sp + 8 * n] for n in range(3)] == [1, 2, 3] and view[top - 8] == 100
+    # What the Stack tab draws
+    assert all(a in view for a in [*range(sp - 16, sp + 4 * 31, 4), *range(top - 4 * 12, top + 4, 4)])
+
+
+@pytest.mark.parametrize("pointer", [0, 1, 0x00400000, 0x10010002, 0x7fffeffe, 0x7ffff000, 0x80000000, 0xffffffff])
+def test_any_number_in_the_stack_pointer_gives_a_state(pointer):
+    sim = build("nop")
+    sim.registers[29] = pointer
+    view = sim.get_state()["memory_view"]
+    assert all(a % 4 == 0 for a in view) and 0x7fffeffc in view
+
+
+def test_the_state_makes_up_no_words_around_a_stack_pointer_that_cannot_be_used():
+    sim = build("nop")
+    for pointer in (0x00400100, 0x20000000):
+        sim.registers[29] = pointer
+        with pytest.raises(AddressError):
+            sim.read_memory_unsigned(pointer, 4)
+        assert pointer not in sim.get_state()["memory_view"]

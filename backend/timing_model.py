@@ -4,10 +4,11 @@ Trace-driven timing model. It knows the instruction set only by its tables (back
 
 The functional simulator executes instructions; after each one it hands this model the
 instruction's RetireRecord (backend/trace.py). The model reads the address, the word, whether
-control was transferred and the data-memory access; replay() feeds it a saved trace instead. From
-the word it derives the decoded fields, source/destination registers and instruction class, and
-computes when the instruction would occupy each stage of a classic 5-stage in-order
-pipeline (IF ID EX MEM WB). It leaves a stage when its work there is done and the stage ahead is free:
+control was transferred, the data-memory access and the registers a syscall wrote; replay() feeds
+it a saved trace instead. From the word it derives the decoded fields, source/destination
+registers and instruction class, and computes when the instruction would occupy each stage of a
+classic 5-stage in-order pipeline (IF ID EX MEM WB). It leaves a stage when its work there is done
+and the stage ahead is free:
 
 * Latencies: every stage takes one cycle, except where the configuration says that
   - a cache miss keeps the instruction in IF or MEM for miss_penalty more cycles. Writing a block back,
@@ -229,6 +230,14 @@ class Decoder:
         if base is None:
             return []
         return [base + number, base + (number + 1) % spec["count"]] if pair else [base + number]
+
+    def syscall_dests(self, rec):
+        """A service can write different registers each time the same word executes."""
+        for file in trace.REGISTER_FILES:
+            for number, _ in getattr(rec, file):
+                for reg in self._register_ids(file, number):
+                    if reg not in self._zeros:
+                        yield reg
 
     def _operand_ids(self, word, fmt, operand):
         type_name, field = operand
@@ -595,7 +604,8 @@ class TimingModel:
             del self.events[:len(self.events) - self.WINDOW]
 
         # Writers
-        for reg in info.dests:
+        dests = self.decoder.syscall_dests(rec) if info.kind == "syscall" else info.dests
+        for reg in dests:
             if want_undo:
                 undo["prod"].append((reg, producers.get(reg)))
             producers[reg] = (ex, mem_c, wb, info.is_load, seq, pc, word)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isaOf } from '@/isa';
-import { firstRegisters, nameOf, referenceOf, regionOf, registerName, stackPointers, statement, uncommented } from '@/isa/derive';
+import { firstRegisters, mnemonicOf, nameOf, referenceOf, regionOf, registerName, stackPointers, statement, uncommented } from '@/isa/derive';
 import type { InstrSpec, RegionSpec, RegisterFileSpec } from '@/isa/table';
 import { machine } from './fake-engine';
 
@@ -99,5 +99,13 @@ describe('a line of a program', () => {
     for (const label of ['main :', '$L1:', '.L1:', 'main.loop:', 'été:']) expect(statement(`${label} li $v0 4`, mips.language)).toBe('li $v0 4');
     expect(statement('.word 5:3', mips.language)).toBe('.word 5:3');
     expect(statement('    lw $t0, 4($sp)', mips.language)).toBe('lw $t0, 4($sp)');
+  });
+
+  it('has its instruction behind the label, whatever letters the label has', () => {
+    const at = (line: string) => mnemonicOf(line, mips.language);
+    expect(at('lab: b lab')).toEqual({ name: 'b', at: 5 });
+    expect(at('line:   li $a0, 10')).toEqual({ name: 'li', at: 8 });
+    expect(at('    add.d $f2, $f4, $f6  # add')).toEqual({ name: 'add.d', at: 4 });
+    for (const line of ['', 'b:', 'b: # b', '# b', '    .word 5', 'x: .word 5']) expect(at(line)).toBeNull();
   });
 });
