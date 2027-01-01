@@ -5,7 +5,6 @@ import PipelineSettings from '@/components/figure/PipelineSettings';
 import Page from '@/components/shell/Page';
 import Sideways from '@/components/ui/Sideways';
 import { lineForAddress, useStudio } from '@/lib/store';
-import { useMachine } from '@/lib/useMachine';
 import { hex } from '@/lib/format';
 import { lostCycles } from '@/lib/timing';
 
@@ -25,7 +24,8 @@ function Bar({ value, max, tone = 'data' }: { value: number; max: number; tone?:
 
 export default function ProfilePage() {
   const sim = useStudio((s) => s.sim);
-  const { assembled, sourceLines } = useMachine();
+  const ran = useStudio((s) => s.loaded); // not the program in the editor, which may have been changed since
+  const sourceLines = ran?.source.split('\n') ?? [];
   const st = sim?.stats;
 
   if (!st) {
@@ -126,7 +126,7 @@ export default function ProfilePage() {
                 <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">Line</th><th className="py-2 font-semibold">Source</th><th className="hidden sm:table-cell py-2 font-semibold text-right">Runs</th><th className="py-2 pl-3 font-semibold text-right">Cycles</th><th className="py-2 pl-3 font-semibold text-right">Lost</th><th className="hidden sm:table-cell py-2 pl-4 font-semibold w-[32%]">Share of all cycles</th></tr></thead>
                 <tbody>
                   {st.hot.map((h) => {
-                    const line = lineForAddress(assembled, h.pc);
+                    const line = lineForAddress(ran?.result ?? null, h.pc);
                     return (
                       <tr key={h.pc} className="border-b border-rule last:border-b-0">
                         <td className="py-2 pr-3 mono text-ink-2">{line ?? hex(h.pc)}</td>

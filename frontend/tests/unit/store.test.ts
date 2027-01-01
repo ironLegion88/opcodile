@@ -50,7 +50,7 @@ beforeEach(() => {
 describe('opening the app', () => {
   it('starts with the first example, assembled and not loaded', async () => {
     const { app, engine } = await open();
-    expect(app()).toMatchObject({ exampleId: EXAMPLES[0].id, source: EXAMPLES[0].source, assembledFor: EXAMPLES[0].source, loadedFor: null });
+    expect(app()).toMatchObject({ exampleId: EXAMPLES[0].id, source: EXAMPLES[0].source, assembledFor: EXAMPLES[0].source, loaded: null });
     expect(engine.load).not.toHaveBeenCalled();
   });
 
@@ -123,7 +123,7 @@ describe('editing', () => {
   it('starts a new program without breakpoints', async () => {
     const { app } = await openWith(THREE, [2]);
     app().newFile();
-    expect(app()).toMatchObject({ fileName: 'untitled.s', exampleId: null, breakpoints: [], loadedFor: null });
+    expect(app()).toMatchObject({ fileName: 'untitled.s', exampleId: null, breakpoints: [], loaded: null });
     expect(JSON.parse(storage.get(DRAFT)!)).toMatchObject({ fileName: 'untitled.s', breakpoints: [] });
   });
 
@@ -132,7 +132,7 @@ describe('editing', () => {
     const example = EXAMPLES.find((e) => e.breakpoints.length > 0 && e.id !== EXAMPLES[0].id)!;
     app().openExample(example.id);
     await settled();
-    expect(app()).toMatchObject({ source: example.source, loadedFor: example.source, breakpoints: example.breakpoints, sim: { state: 'loaded' } });
+    expect(app()).toMatchObject({ source: example.source, loaded: { source: example.source }, breakpoints: example.breakpoints, sim: { state: 'loaded' } });
     expect(engine.setBreakpoints.mock.lastCall?.[0]).toHaveLength(example.breakpoints.length);
   });
 
@@ -153,7 +153,7 @@ describe('a program of the user that another one replaces', () => {
   const kept = () => JSON.parse(storage.get(REPLACED) || 'null');
 
   it('comes back with its name and breakpoints, after an example and after an empty program', async () => {
-    const { app } = await openWith(THREE, [2]);
+    const { app, isLive } = await openWith(THREE, [2]);
     for (const replace of [() => app().openExample(EXAMPLES[1].id), () => app().newFile()]) {
       replace();
       await settled();
@@ -161,7 +161,8 @@ describe('a program of the user that another one replaces', () => {
       expect(app().source).not.toBe(THREE);
       app().undoReplace();
       await settled();
-      expect(app()).toMatchObject({ ...mine, replaced: null, assembledFor: THREE, loadedFor: null });
+      expect(app()).toMatchObject({ ...mine, replaced: null, assembledFor: THREE });
+      expect(isLive(app())).toBe(false);
       expect(JSON.parse(storage.get(DRAFT)!)).toEqual(mine);
       expect(kept()).toBeNull();
     }
@@ -228,7 +229,7 @@ describe('stepping', () => {
     await app().step();
     await app().step();
     expect(engine.load).toHaveBeenCalledTimes(1);
-    expect(app()).toMatchObject({ loadedFor: THREE, busy: false, sim: { steps: 2, state: 'paused' }, prev: { steps: 1 } });
+    expect(app()).toMatchObject({ loaded: { source: THREE }, busy: false, sim: { steps: 2, state: 'paused' }, prev: { steps: 1 } });
   });
 
   it('loads again after an edit', async () => {
@@ -237,7 +238,7 @@ describe('stepping', () => {
     app().setSource('first\nsecond');
     await app().step();
     expect(engine.load).toHaveBeenCalledTimes(2);
-    expect(app()).toMatchObject({ loadedFor: 'first\nsecond', sim: { steps: 1 } });
+    expect(app()).toMatchObject({ loaded: { source: 'first\nsecond' }, sim: { steps: 1 } });
   });
 
   it('says so at the end of the program, and can go back', async () => {
@@ -579,7 +580,7 @@ describe('running', () => {
     engine.load.mockRejectedValueOnce(new EngineError('refused', 'The data does not fit'));
     await app().run();
     expect(engine.run).not.toHaveBeenCalled();
-    expect(app()).toMatchObject({ busy: false, loadedFor: null, notice: { kind: 'error', text: 'The data does not fit' } });
+    expect(app()).toMatchObject({ busy: false, loaded: null, notice: { kind: 'error', text: 'The data does not fit' } });
   });
 });
 
@@ -596,6 +597,92 @@ describe('changing the program during a run', () => {
     app().setSource(THREE); // undone: the machine is where the edit stopped it
     expect(isLive(app())).toBe(true);
     expect(app().sim).toMatchObject({ state: 'paused', steps: 1 });
+  });
+
+  it('leaves the machine the program it ran, with its lines', async () => {
+    const { app, engine, isLive, lineForAddress, shownProgram } = await openWith(THREE);
+    await app().step();
+    const second = engine.current.pc;
+    const at = ({ source, result }: { source: string; result: AssembleResult | null }) => source.split('\n')[lineForAddress(result, second)! - 1];
+    app().setSource(`new\n${THREE}`);
+    await app().assemble();
+    expect(at(app().loaded!)).toBe('second');
+    expect(at(shownProgram(app()))).toBe('first'); // what is there in the new text
+    app().setSource(THREE); // undone, and not assembled again yet
+    expect(isLive(app())).toBe(true);
+    expect(at(shownProgram(app()))).toBe('second');
+    app().newFile();
+    expect(at(app().loaded!)).toBe('second');
+    expect(isLive(app())).toBe(false);
+  });
+
+  it('shows the lines of the last text without errors', async () => {
+    const { app, shownProgram } = await openWith(THREE);
+    app().setSource(`bad\n${THREE}`);
+    await app().assemble();
+    expect(shownProgram(app())).toEqual({ source: THREE, result: app().assembled });
+  });
+
+  it('does not take the same text, opened again, for the program that ran', async () => {
+    const { app, engine, isLive } = await open();
+    await app().step();
+    engine.load.mockReturnValueOnce(new Promise(() => {})); // it is not loaded yet
+    app().openExample(EXAMPLES[0].id);
+    await settled();
+    expect(app().loaded?.source).toBe(app().source);
+    expect(isLive(app())).toBe(false);
+  });
+
+  it('runs and steps nothing if it happens while the program is loaded', async () => {
+    const changes = [
+      (app: () => { setSource: (text: string) => void }) => app().setSource('other'),
+      (app: () => { newFile: () => void }) => app().newFile(),
+      (app: () => { openExample: (id: string) => void }) => app().openExample(EXAMPLES[1].id),
+    ];
+    for (const command of ['run', 'step'] as const) for (const ended of [false, true]) for (const change of changes) {
+      if (command === 'step' && ended) continue; // it only says that the program has ended
+      const { app, engine } = await openWith('only');
+      if (ended) await app().step();
+      engine.step.mockClear();
+      const answer = later<ReturnType<typeof machine>>();
+      engine.load.mockReturnValueOnce(answer.promise);
+      const start = app()[command]();
+      await settled();
+      change(app);
+      answer.resolve(machine({ state: 'loaded' }));
+      await start;
+      await settled();
+      const which = `${command}, ${ended ? 'ended' : 'new'}, ${change}`;
+      expect(engine.run, which).not.toHaveBeenCalled();
+      expect(engine.step, which).not.toHaveBeenCalled();
+      expect(app(), which).toMatchObject({ busy: false });
+      expect(app().sim?.state, which).not.toBe('running');
+      storage.clear();
+    }
+  });
+
+  it('runs nothing if another program is opened while this one is assembled', async () => {
+    for (const ended of [false, true]) {
+      const { app, engine } = await openWith('only');
+      if (ended) await app().step();
+      app().setSource(THREE);
+      if (ended) {
+        await app().assemble();
+        app().setSource('only'); // undone: it is the program that ended, and has to be assembled again
+      }
+      engine.load.mockClear();
+      const slow = later<AssembleResult>();
+      engine.assemble.mockReturnValueOnce(slow.promise);
+      const start = app().run();
+      await settled();
+      app().newFile();
+      slow.resolve({ machine_code: [], errors: [], data_segment: '', address_map: {} });
+      await start;
+      expect(engine.load, `ended: ${ended}`).not.toHaveBeenCalled();
+      expect(engine.run, `ended: ${ended}`).not.toHaveBeenCalled();
+      expect(app()).toMatchObject({ busy: false, notice: null });
+      storage.clear();
+    }
   });
 
   it('ends it for a new program too', async () => {
@@ -699,7 +786,7 @@ describe('when the simulator goes away', () => {
     const { app, engine } = await openWith(THREE, [2]);
     await app().step();
     engine.status({ phase: 'failed', message: 'The simulator stopped.' });
-    expect(app()).toMatchObject({ sim: null, loadedFor: null, engineStatus: { phase: 'failed' } });
+    expect(app()).toMatchObject({ sim: null, loaded: null, engineStatus: { phase: 'failed' } });
     app().restartEngine();
     expect(engine.restart).toHaveBeenCalled();
     engine.current = machine();
@@ -719,7 +806,7 @@ describe('when the simulator goes away', () => {
     expect(app()).toMatchObject({ sim: { steps: 1 }, notice: { offline: true } });
     engine.status({ phase: 'ready', fresh: false });
     await settled();
-    expect(app()).toMatchObject({ sim: { steps: 1 }, loadedFor: THREE, notice: null });
+    expect(app()).toMatchObject({ sim: { steps: 1 }, loaded: { source: THREE }, notice: null });
   });
 
   it('does not assemble the text again that it was stopped on, until asked', async () => {
@@ -749,7 +836,7 @@ describe('links', () => {
   it('open an example at a step, on a tab', async () => {
     const { app, engine } = await open({ search: `?example=${example.id}&step=5&tab=stack` });
     expect(engine.step).toHaveBeenCalledWith(5);
-    expect(app()).toMatchObject({ exampleId: example.id, loadedFor: example.source, inspector: 'stack', sim: { steps: 5 } });
+    expect(app()).toMatchObject({ exampleId: example.id, loaded: { source: example.source }, inspector: 'stack', sim: { steps: 5 } });
   });
 
   it('answer the program\'s questions on the way', async () => {
@@ -791,7 +878,7 @@ describe('links', () => {
     await settled();
     slow.resolve({ ...engine.current, steps: 6, state: 'paused' });
     await done;
-    expect(app()).toMatchObject({ busy: false, inspector: 'registers', loadedFor: EXAMPLES[2].source, sim: { steps: 0, state: 'loaded' } });
+    expect(app()).toMatchObject({ busy: false, inspector: 'registers', loaded: { source: EXAMPLES[2].source }, sim: { steps: 0, state: 'loaded' } });
   });
 
   it('opens the tab it names, also one that only this instruction set has', async () => {
@@ -810,7 +897,7 @@ describe('links', () => {
     expect(odd.engine.step).not.toHaveBeenCalled();
     expect(odd.app()).toMatchObject({ inspector: 'registers', sim: { state: 'loaded' } });
     const unknown = await open({ search: '?example=nothing' });
-    expect(unknown.app()).toMatchObject({ exampleId: EXAMPLES[0].id, loadedFor: null });
+    expect(unknown.app()).toMatchObject({ exampleId: EXAMPLES[0].id, loaded: null });
   });
 });
 
