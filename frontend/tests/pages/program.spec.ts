@@ -123,6 +123,7 @@ test('the page says that a program is not saved when the browser has no room', a
   const notice = page.getByRole('main').getByRole('alert').filter({ hasText: 'This browser has no room left, so mine.s is not saved.' });
   await expect(notice).toBeVisible();
   await expect(programs(page).locator('option:checked')).toHaveText('mine.s · not saved');
+  await expect(page.getByRole('tab', { name: 'mine.s · not saved' })).toBeVisible();
   const [file] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'Download' }).click()]);
   expect(file.suggestedFilename()).toBe('mine.s');
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('filler')) localStorage.removeItem(key); });

@@ -213,6 +213,10 @@ test('My programs opens, renames and deletes, and takes a deletion back', async 
   await expect(dialog.getByRole('status')).toHaveText('old.s was deleted.');
   await dialog.getByRole('button', { name: 'Undo' }).press('Enter');
   await expect(rows.first().getByRole('button', { name: 'Delete old.s' })).toBeFocused();
+  await expect(dialog.getByRole('status')).toHaveText('mine-2.s was deleted.');
+  await dialog.getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(rows).toHaveCount(2);
+  await expect(dialog.getByRole('button', { name: 'Undo' })).toHaveCount(0);
   const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download old.s' }).click()]);
   expect(file.suggestedFilename()).toBe('old.s');
   await dialog.getByRole('button', { name: 'Open old.s' }).click();
@@ -249,6 +253,33 @@ for (const theme of ['light', 'dark']) {
         await expect(dialog).toBeHidden();
       }
     }
+    await page.setViewportSize({ width: 1000, height: 390 });
+    await expect(strip(page)).toBeHidden();
     expect(found).toEqual([]);
   });
 }
+
+test('the marks of errors are there again when a program comes back', async ({ page }) => {
+  await three(page);
+  await text(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('nonsense ');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.squiggly-error')).not.toHaveCount(0);
+  await page.getByRole('tab', { name: 'mine.s' }).click();
+  await expect(text(page)).toContainText('42');
+  await expect(page.locator('.squiggly-error')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'untitled.s' }).click();
+  await expect(page.locator('.squiggly-error')).not.toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Assembly errors' })).toBeVisible();
+});
+
+test('Memory says whose data it shows when the program in the machine has not run', async ({ page }) => {
+  await open(page, '/');
+  await programs(page).selectOption('bubble');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Loaded · /);
+  await page.getByRole('button', { name: 'New empty program' }).click();
+  await expect(programs(page).locator('option:checked')).toHaveText('untitled.s');
+  await page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name: 'Memory', exact: true }).click();
+  await expect(page.getByRole('main').getByText('The machine still holds bubble_sort.s, which has not run yet.')).toBeVisible();
+});

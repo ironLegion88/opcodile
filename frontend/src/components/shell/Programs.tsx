@@ -110,7 +110,7 @@ function ProgramMenu() {
       )}
       <dialog ref={dialog} aria-labelledby="delete-all-h" className={`${DIALOG} max-w-[440px]`}>
         <h2 id="delete-all-h" className="m-0 text-[17px] font-bold">Delete your work from this browser?</h2>
-        <p className="mt-2 mb-4 text-[14px] text-ink-2">All programs that you have written or changed here are deleted, with their earlier versions. Nobody can bring them back. The examples and your settings stay.</p>
+        <p className="mt-2 mb-4 text-[14px] text-ink-2">All programs that you have written or changed here are deleted, with their earlier versions, and other tabs of this browser lose them too. Nobody can bring them back. The examples and your settings stay.</p>
         <form method="dialog" className="flex flex-wrap justify-end gap-2">
           <button autoFocus className={DIALOG_BUTTON}>Keep my work</button>
           <button onClick={() => void useStudio.getState().removeAll()} className="h-9 px-3 rounded-lg border border-correction bg-sheet text-[13px] font-semibold text-correction hover:bg-correction-tint">Delete everything</button>

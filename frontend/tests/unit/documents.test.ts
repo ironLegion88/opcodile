@@ -121,7 +121,7 @@ describe('documents', () => {
     const t = tab();
     t.docs.add(mine());
     t.docs.removeAll();
-    expect([...local.entries.keys()]).toEqual(['mips-studio.config.v1']);
+    expect([...local.entries.keys()]).toEqual(['mips-studio.config.v1', 'opcodile.cleared.v1']);
     expect(front(t.docs).source).toBe(EMPTY);
     expect(t.reload().list()).toEqual([]);
   });

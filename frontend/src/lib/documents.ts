@@ -78,11 +78,13 @@ const DOC = 'opcodile.doc.v1.';
 const VERSIONS = 'opcodile.versions.v1.';
 const IMPORTED = 'opcodile.imported.v1';
 const LAYOUT = 'opcodile.layout.v1';
+/** A new random value each time all programs are deleted, which tells the other browser tabs. */
+const CLEARED = 'opcodile.cleared.v1';
 /** Where earlier releases kept the replaced program and the one in the editor. The last one is opened last, and so is in front. */
 const BEFORE = ['mips-studio.replaced.v1', 'mips-studio.source.v1'];
 
-/** Whether an entry of the storage is a program; null stands for all entries, when they are deleted together. */
-export const isProgramKey = (key: string | null) => key === null || key.startsWith(DOC);
+/** Whether an entry of the storage is a program, or says that all were deleted; null stands for all entries, when they go together. */
+export const isProgramKey = (key: string | null) => key === null || key === CLEARED || key.startsWith(DOC);
 
 /** How many versions a document has at most, and how many of the newest are never left out. */
 const MOST = 20, NEWEST = 5;
@@ -460,6 +462,14 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
   };
   start();
 
+  let cleared = read(local, CLEARED);
+  /** Nothing is open but an empty program. */
+  const startAfresh = () => {
+    held.clear();
+    imported.clear();
+    setLayout(alone(emptyProgram(isaOf().id)), false);
+  };
+
   return {
     get layout() { return layout; },
     get,
@@ -569,9 +579,20 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     removeAll: () => {
       for (const prefix of [DOC, VERSIONS]) for (const id of idsUnder(prefix)) erase(local, prefix + id);
       for (const key of [...BEFORE, IMPORTED, LAYOUT]) erase(local, key);
-      held.clear();
-      imported.clear();
-      setLayout(alone(emptyProgram(isaOf().id)), false);
+      put(local, CLEARED, cleared = random());
+      startAfresh();
+    },
+
+    /**
+     * Whether another browser tab has deleted all programs since the last look. Then they are gone here too: this tab would
+     * store them again, on a computer that somebody else uses next.
+     */
+    clearedElsewhere: (): boolean => {
+      const now = read(local, CLEARED);
+      if (now === null || now === cleared) return false;
+      cleared = now;
+      startAfresh();
+      return true;
     },
 
     versions,
