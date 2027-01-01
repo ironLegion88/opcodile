@@ -102,7 +102,8 @@ const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } 
 
 const NEW_NAME = 'untitled.s';
 const programOf = ({ fileName, source, exampleId, breakpoints }: Program): Program => ({ fileName, source, exampleId, breakpoints });
-const programOfExample = (e: Example): Program => ({ fileName: e.file, source: e.source, exampleId: e.id, breakpoints: e.breakpoints });
+/** The list of breakpoints is a new one each time, so that the editor draws the marks again. */
+const programOfExample = (e: Example): Program => ({ fileName: e.file, source: e.source, exampleId: e.id, breakpoints: [...e.breakpoints] });
 const saveDraft = (p: Program) => safeSet(SOURCE_KEY, JSON.stringify(programOf(p)));
 const savedProgram = (key: string): Program | null => {
   try {

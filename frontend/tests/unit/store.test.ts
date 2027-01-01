@@ -135,6 +135,17 @@ describe('editing', () => {
     expect(app()).toMatchObject({ source: example.source, loadedFor: example.source, breakpoints: example.breakpoints, sim: { state: 'loaded' } });
     expect(engine.setBreakpoints.mock.lastCall?.[0]).toHaveLength(example.breakpoints.length);
   });
+
+  it('gives an example that is opened again a new list of breakpoints, which makes the editor draw the marks', async () => {
+    const { app } = await openWith(THREE);
+    const example = EXAMPLES.find((e) => e.breakpoints.length > 0)!;
+    app().openExample(example.id);
+    const { breakpoints } = app();
+    app().setSource(`${example.source}\n# more`, [...breakpoints]);
+    app().openExample(example.id);
+    expect(app().breakpoints).toEqual(breakpoints);
+    expect(app().breakpoints).not.toBe(breakpoints);
+  });
 });
 
 describe('a program of the user that another one replaces', () => {
