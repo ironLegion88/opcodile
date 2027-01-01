@@ -6,6 +6,7 @@
 # Schema
 # ------
 # syscall_number   the register, as "file.register", that holds the number of the system call
+# exit             the lines that end a program, as a program writes them
 #
 # [start]          text   the address of a program's first instruction
 #                  data   the address where .data begins
@@ -40,8 +41,11 @@
 #   args, result   what it takes and gives back, as the reference shows it
 #   input          what it waits for at the console: int, float, double, string or char
 #   input_when     when it waits, for one that does not always
+#   reads          the registers that it reads besides syscall_number, as "file.register"
+#   ends           true for one that ends the program
 
 syscall_number = "gpr.2"
+exit = ["li $v0, 10", "syscall"]
 
 [start]
 text = 0x00400000
@@ -198,21 +202,25 @@ raised = false
 number = 1
 name = "print_int"
 args = "$a0 = integer"
+reads = ["gpr.4"]
 
 [[syscall]]
 number = 2
 name = "print_float"
 args = "$f12 = float"
+reads = ["fpr.12"]
 
 [[syscall]]
 number = 3
 name = "print_double"
 args = "$f12 = double"
+reads = ["fpr.12", "fpr.13"]
 
 [[syscall]]
 number = 4
 name = "print_string"
 args = "$a0 = address of a null-terminated string"
+reads = ["gpr.4"]
 
 [[syscall]]
 number = 5
@@ -236,6 +244,7 @@ input = "double"
 number = 8
 name = "read_string"
 args = "$a0 = buffer, $a1 = length"
+reads = ["gpr.4", "gpr.5"]
 result = "up to length − 1 characters, then a newline if there is room, then a NUL"
 input = "string"
 
@@ -243,16 +252,19 @@ input = "string"
 number = 9
 name = "sbrk"
 args = "$a0 = bytes"
+reads = ["gpr.4"]
 result = "$v0 = address of new heap memory"
 
 [[syscall]]
 number = 10
 name = "exit"
+ends = true
 
 [[syscall]]
 number = 11
 name = "print_char"
 args = "$a0 = character"
+reads = ["gpr.4"]
 
 [[syscall]]
 number = 12
@@ -264,12 +276,14 @@ input = "char"
 number = 13
 name = "open"
 args = "$a0 = file name, $a1 = 0 read, 1 write, 9 append"
+reads = ["gpr.4", "gpr.5"]
 result = "$v0 = file descriptor, or -1"
 
 [[syscall]]
 number = 14
 name = "read"
 args = "$a0 = fd, $a1 = buffer, $a2 = length"
+reads = ["gpr.4", "gpr.5", "gpr.6"]
 result = "$v0 = bytes read, 0 at the end, or -1"
 input = "string"
 input_when = "it reads from descriptor 0, the console, and has given out all that was typed before"
@@ -278,17 +292,21 @@ input_when = "it reads from descriptor 0, the console, and has given out all tha
 number = 15
 name = "write"
 args = "$a0 = fd, $a1 = buffer, $a2 = length"
+reads = ["gpr.4", "gpr.5", "gpr.6"]
 result = "$v0 = bytes written, or -1"
 
 [[syscall]]
 number = 16
 name = "close"
 args = "$a0 = fd"
+reads = ["gpr.4"]
 
 [[syscall]]
 number = 17
 name = "exit2"
 args = "$a0 = exit code"
+reads = ["gpr.4"]
+ends = true
 
 [[syscall]]
 number = 30
@@ -299,42 +317,50 @@ result = "$a0, $a1 = low and high word of the milliseconds since 1970"
 number = 34
 name = "print_hex"
 args = "$a0 = integer, printed as 0x and 8 hexadecimal digits"
+reads = ["gpr.4"]
 
 [[syscall]]
 number = 35
 name = "print_binary"
 args = "$a0 = integer, printed as 32 binary digits"
+reads = ["gpr.4"]
 
 [[syscall]]
 number = 36
 name = "print_unsigned"
 args = "$a0 = integer, printed as unsigned decimal"
+reads = ["gpr.4"]
 
 [[syscall]]
 number = 40
 name = "set_seed"
 args = "$a0 = number of the stream, $a1 = seed"
+reads = ["gpr.4", "gpr.5"]
 
 [[syscall]]
 number = 41
 name = "random_int"
 args = "$a0 = number of the stream"
+reads = ["gpr.4"]
 result = "$a0 = any integer"
 
 [[syscall]]
 number = 42
 name = "random_int_range"
 args = "$a0 = number of the stream, $a1 = bound"
+reads = ["gpr.4", "gpr.5"]
 result = "$a0 = integer from 0 up to bound − 1"
 
 [[syscall]]
 number = 43
 name = "random_float"
 args = "$a0 = number of the stream"
+reads = ["gpr.4"]
 result = "$f0 = float from 0 up to, not including, 1"
 
 [[syscall]]
 number = 44
 name = "random_double"
 args = "$a0 = number of the stream"
+reads = ["gpr.4"]
 result = "$f0 = double from 0 up to, not including, 1"

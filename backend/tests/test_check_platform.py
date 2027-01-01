@@ -111,7 +111,7 @@ def test_a_new_instruction_set_does_not_make_words_of_the_shared_code_wrong():
     raw = rv32i()
     # As the RISC-V simulator RARS calls them
     raw["syscall"] += [{"number": 20 + n, "name": name} for n, name in enumerate(
-        ["Exit", "Open", "Close", "Read", "Write", "LSeek", "Sbrk", "Time", "Sleep", "PrintString", "ReadString"])]
+        ["Open", "Close", "Read", "Write", "LSeek", "Sbrk", "Time", "Sleep", "PrintString", "ReadString"])]
     table = as_json(raw)
     table["instructions"] += [{"name": name} for name in (
         "lui auipc bne blt bge bltu bgeu lb lh lbu lhu sb sh sw addi slti sltiu xori ori andi slli srli srai sub sll slt "

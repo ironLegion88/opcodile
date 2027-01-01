@@ -73,6 +73,20 @@ export interface RegisterFileSpec {
   readonly pointers: { readonly global?: number; readonly stack?: number; readonly frame?: number };
   readonly captions: Readonly<Record<number, string>>;
   readonly roles: Readonly<Record<number, string>>;
+  /** How routines call each other, by register number. Only the general registers can have it. */
+  readonly calls: CallsSpec | null;
+}
+
+export interface CallsSpec {
+  /** In the order in which a routine takes them. */
+  readonly arguments: readonly number[];
+  readonly results: readonly number[];
+  /** What a routine gives back as it found them, besides the pointers. */
+  readonly saved: readonly number[];
+  /** The register with the address to return to. */
+  readonly link: number;
+  /** The instruction that returns, as a program writes it. */
+  readonly return: string;
 }
 
 export interface SegmentSpec {
@@ -114,11 +128,17 @@ export interface SyscallSpec {
   readonly input: 'int' | 'float' | 'double' | 'string' | 'char' | null;
   /** When it waits for its input, or null if it always does. */
   readonly input_when: string | null;
+  /** The registers it reads besides the one with its number, as "file.register". */
+  readonly reads: readonly string[];
+  /** Whether it ends the program. */
+  readonly ends: boolean;
 }
 
 export interface Environment {
   /** The register that holds the number of the system call, as "file.register". */
   readonly syscall_number: string;
+  /** The lines that end a program, as a program writes them. */
+  readonly exit: readonly string[];
   /** Where a program's instructions, its data and its heap begin. */
   readonly start: { readonly text: number; readonly data: number; readonly heap: number };
   /** Lowest first. */

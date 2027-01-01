@@ -38,7 +38,7 @@ PSEUDO_KEYS = {"name", "kind", "syntax", "expander", "size_estimate", "group", "
                "format", "fixed", "class", "path"}
 SOURCES = ("instructions.toml", "registers.toml", "environment.toml")
 TOP_KEYS = {"isa", "formats", "operand_types", "instruction", "file", "syscall_number", "start", "segment", "region",
-            "exceptions", "syscall"}
+            "exceptions", "syscall", "exit"}
 ACCESS = {"load", "store", "fetch"}
 UNITS = {"multiply", "divide"}      # units whose cycles in EX the pipeline model can be told
 INPUT_KINDS = {"int", "float", "double", "string", "char"}      # what the console can ask for
@@ -134,13 +134,33 @@ def _by_number(where, table, numbers):
     return dict(sorted(out.items()))
 
 
+def _build_calls(where, spec):
+    """How routines of this instruction set call each other, from [file.calls] of the general registers."""
+    calls = spec["calls"]
+    _keys(where, calls, ("arguments", "results", "saved", "link", "return"))
+    lists = {key: calls[key] for key in ("arguments", "results", "saved")}
+    for key, numbers in lists.items():
+        if not isinstance(numbers, list) or not numbers:
+            _fail(where, f"{key} must be a list of register numbers")
+        if len(set(numbers)) != len(numbers):
+            _fail(where, f"{key} names a register twice")
+    for number in [*(n for numbers in lists.values() for n in numbers), calls["link"]]:
+        if _int(where, number) not in spec["names"] or number == spec["zero"]:
+            _fail(where, f"{number!r} is not the number of a register that can hold a value")
+    if {*lists["saved"], calls["link"]} & {*lists["arguments"], *lists["results"]} or calls["link"] in lists["saved"]:
+        _fail(where, "an argument, a result or the link cannot be a saved register, nor the link an argument or a result")
+    if not isinstance(calls["return"], str) or not calls["return"].strip():
+        _fail(where, "return must be the text of an instruction")
+    return {**{key: list(numbers) for key, numbers in lists.items()}, "link": calls["link"], "return": calls["return"]}
+
+
 def build_registers(raw):
     """The register files by id; the tables in them go by register number."""
     files, timing = {}, {}
     for n, f in enumerate(raw.get("file") or []):
         where = f"register file {f.get('id', n + 1)!r}"
         _keys(where, f, ("id", "count", "width", "names"),
-              ("numeric", "zero", "timing_base", "at_reset", "at_load", "pointers", "captions", "roles"))
+              ("numeric", "zero", "timing_base", "at_reset", "at_load", "pointers", "captions", "roles", "calls"))
         if f["id"] in files:
             _fail(where, "defined twice")
         count, width = _int(where, f["count"]), _int(where, f["width"])
@@ -184,9 +204,15 @@ def build_registers(raw):
         files[f["id"]] = {"id": f["id"], "count": count, "width": width, "names": names,
                           "numeric": f.get("numeric"), "zero": f.get("zero"), "timing_base": base,
                           "at_reset": tables["at_reset"], "at_load": tables["at_load"], "pointers": pointers,
-                          "captions": tables["captions"], "roles": dict(sorted(roles.items()))}
+                          "captions": tables["captions"], "roles": dict(sorted(roles.items())),
+                          "calls": f.get("calls")}
     if "stack" not in files.get("gpr", {}).get("pointers", {}):
         _fail("register file 'gpr'", "every instruction set has one, and its pointers must name the stack pointer")
+    for name, spec in files.items():
+        if spec["calls"] is not None:
+            if name != "gpr":
+                _fail(f"register file {name!r}", "only the general registers can have [file.calls]")
+            spec["calls"] = _build_calls("register file 'gpr' calls", spec)
     return files
 
 
@@ -201,7 +227,7 @@ def resolve_register(where, item, files):
 
 def build_environment(raw, files, word_bits):
     """Where the parts of a program start, the memory map, the exceptions and the system calls."""
-    _keys("environment", raw, ("syscall_number", "start", "segment", "region", "exceptions", "syscall"), TOP_KEYS)
+    _keys("environment", raw, ("syscall_number", "exit", "start", "segment", "region", "exceptions", "syscall"), TOP_KEYS)
     syscall_number = resolve_register("syscall_number", raw["syscall_number"], files)
     top = (1 << word_bits) - 1
 
@@ -264,16 +290,22 @@ def build_environment(raw, files, word_bits):
     syscalls = []
     for s in raw["syscall"]:
         where = f"syscall {s.get('number')!r}"
-        _keys(where, s, ("number", "name"), ("args", "result", "input", "input_when"))
+        _keys(where, s, ("number", "name"), ("args", "result", "input", "input_when", "reads", "ends"))
         if "input" in s and s["input"] not in INPUT_KINDS:
             _fail(where, f"input must be one of {sorted(INPUT_KINDS)}")
         if "input_when" in s and "input" not in s:
             _fail(where, "input_when is only for one that has an input")
         syscalls.append({"number": _int(where, s["number"]), "name": s["name"], "args": s.get("args", ""),
-                         "result": s.get("result", ""), "input": s.get("input"), "input_when": s.get("input_when")})
+                         "result": s.get("result", ""), "input": s.get("input"), "input_when": s.get("input_when"),
+                         "reads": [resolve_register(where, r, files) for r in s.get("reads", [])], "ends": s.get("ends", False)})
     _once("syscalls", syscalls, "number")
     _once("syscalls", syscalls, "name")
-    return {"syscall_number": syscall_number, "start": dict(start), "segments": segments, "regions": regions,
+    exit_lines = raw["exit"]
+    if not isinstance(exit_lines, list) or not exit_lines or not all(isinstance(x, str) and x.strip() for x in exit_lines):
+        _fail("exit", "must be the lines that end a program, as a list of texts")
+    if not any(s["ends"] is True for s in syscalls):
+        _fail("syscalls", "one must have `ends = true`, so that a program can end")
+    return {"syscall_number": syscall_number, "exit": list(exit_lines), "start": dict(start), "segments": segments, "regions": regions,
             "exception_vector": exceptions["vector"], "exception_causes": causes, "syscalls": syscalls}
 
 
