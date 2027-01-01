@@ -153,7 +153,8 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 
 ```text
 isa/mips32/               instructions.toml, the instruction table; registers.toml; environment.toml, the memory map, exceptions and syscalls; generated table.json and golden.json
-tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; check_pull_request.py points out what a change does beyond its purpose; session_script.py prints the answer to every kind of request
+tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; challenges.py checks the challenges and writes what the pages need of them; check_pull_request.py points out what a change does beyond its purpose; session_script.py prints the answer to every kind of request
+challenges/mips32/        tasks with tests, which the simulator checks; the pages do not show them yet
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    base.py, what an instruction set must provide; bit-field helpers
@@ -169,6 +170,7 @@ backend/
   machine.py              the run loop, breakpoints and console that every instruction set's machine has
   timing_model.py         pipeline and cache timing
   cache_simulator.py      cache levels used by the timing model
+  challenge.py            reads a challenge and checks a program against its tests
   trace.py  tracer.py     execution traces: read, write, check, compare; run a program and record one
   vfs.py                  the files that a program's syscalls open, in memory
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
@@ -181,7 +183,7 @@ frontend/src/
 frontend/tests/unit/      unit tests of lib/ and isa/ (Vitest)
 frontend/tests/pages/     tests of the built pages (Playwright, axe) in Chrome, Firefox and WebKit, with reference pictures
 frontend/public/_headers  the headers of the built site, with its content security policy
-docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format, spec/isa-module-v1.md what an instruction set provides
+docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format, spec/isa-module-v1.md what an instruction set provides, spec/challenge-v1.md how to write a challenge
 ```
 
 ## Testing
@@ -248,4 +250,4 @@ Issues and pull requests are welcome. Pull requests go to `develop`, not `main`;
 
 ## License
 
-The code is under the [MIT licence](LICENSE), © 2025–2026 Sarthak Rathi. The learning content (the guides, examples and reference text on the Learn page) is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The software and fonts that a built copy contains are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with their licences.
+The code is under the [MIT licence](LICENSE), © 2025–2026 Sarthak Rathi. The learning content (the guides, examples and reference text on the Learn page, and the challenges) is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The software and fonts that a built copy contains are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with their licences.

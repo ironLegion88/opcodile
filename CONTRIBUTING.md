@@ -55,4 +55,4 @@ You may use them. Say so in the pull request, not in the commit messages. Read a
 
 ## Licence
 
-By contributing you agree that your work is published under the project's licences: [MIT](LICENSE) for the code, and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the learning content on the Learn page. Send only work that you have the right to give.
+By contributing you agree that your work is published under the project's licences: [MIT](LICENSE) for the code, and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the learning content on the Learn page and the challenges. Send only work that you have the right to give.
