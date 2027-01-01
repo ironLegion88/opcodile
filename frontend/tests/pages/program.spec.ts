@@ -170,3 +170,26 @@ test('a run ends when another program is opened, which runs when it is asked to'
   await expect(status).toHaveText(/^Paused at line/); // at the breakpoint that the example has
   await expect(page.getByText(/^The machine still holds/)).toHaveCount(0);
 });
+
+test('a program does not get the Undo of an earlier one when Code is left before its editor is there', async ({ page }) => {
+  await open(page, '/?example=factorial');
+  const text = page.locator('.monaco-editor .view-lines'), modes = page.getByRole('navigation', { name: 'Modes' });
+  await text.click();
+  await page.keyboard.type('# mine');
+  await modes.getByRole('link', { name: 'Memory', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
+  await page.getByLabel('Open an example program').selectOption('bubble');
+  // Both clicks in one go: the editor needs longer than that to appear
+  await page.evaluate(async () => {
+    const link = (name: string) => [...document.querySelectorAll<HTMLElement>('nav[aria-label=Modes] a')].find((a) => a.textContent === name && a.offsetParent)!;
+    link('Code').click();
+    while (location.pathname !== '/') await new Promise((done) => requestAnimationFrame(done));
+    link('Memory').click();
+  });
+  await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
+  await modes.getByRole('link', { name: 'Code', exact: true }).click();
+  await expect(text).toContainText('# bubble_sort.s');
+  await page.locator('.monaco-editor textarea').first().focus();
+  await page.keyboard.press('Control+z');
+  await expect(text).toContainText('# bubble_sort.s');
+});

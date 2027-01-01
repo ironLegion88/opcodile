@@ -156,7 +156,8 @@ export default function CodeEditor() {
 
   // Before the wrapper's own cleanup, which takes the editor away
   useLayoutEffect(() => () => {
-    if (edRef.current) program?.leave(edRef.current);
+    if (!edRef.current) return; // left before the editor was there, so the model is still that of an earlier visit
+    program?.leave(edRef.current);
     leftAt = useStudio.getState().doc;
   }, []);
 
