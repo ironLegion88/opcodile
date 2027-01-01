@@ -21,6 +21,9 @@ export function fmt(v: number, f: NumFormat): string {
   }
 }
 
+/** A text with \n at the end of each line, whatever was there. */
+export const withLf = (text: string) => text.replace(/\r\n?/g, '\n');
+
 const buf = new DataView(new ArrayBuffer(8));
 
 export function floatFromBits(bits: number): number {

@@ -1,4 +1,5 @@
 import { isaOf } from '@/isa';
+import { withLf } from './format';
 
 // The programs that the browser keeps, and the rules for them. It knows nothing of React, the editor or the simulator.
 //
@@ -88,7 +89,6 @@ const text = (v: unknown, otherwise: string) => (typeof v === 'string' ? v : oth
 const linesIn = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n) && n > 0) : []);
 const idsIn = (v: unknown): DocId[] => (Array.isArray(v) ? [...new Set(v.filter((id): id is string => typeof id === 'string'))] : []);
 const originIn = (v: unknown): Origin => (isFields(v) && typeof v.kind === 'string' ? v as unknown as Origin : { kind: 'new' });
-const withLf = (source: string) => source.replace(/\r\n?/g, '\n');
 const sameLines = (a: number[], b: number[]) => a.join() === b.join();
 
 /** Always of the same length, so that a document does not stop fitting by chance. */
