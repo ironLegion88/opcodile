@@ -68,5 +68,12 @@ export function referenceOf({ instructions, formats }: Pick<IsaTable, 'instructi
 /** A line of a program without its comment. */
 export const uncommented = (line: string, { comment }: Pick<Language, 'comment'>) => line.split(comment)[0].trim();
 
+/** The name of the instruction on a line, and its index in the line. A label in front can have the same letters. */
+export function mnemonicOf(line: string, { comment, label }: Pick<Language, 'comment' | 'label'>): { name: string; at: number } | null {
+  const before = line.match(label)?.[0].length ?? 0;
+  const found = line.slice(before).split(comment)[0].match(/^\s*([a-z][a-z0-9.]*)/);
+  return found && { name: found[1], at: before + found[0].length - found[1].length };
+}
+
 /** The instruction or directive on a line, without its label and comment. */
 export const statement = (line: string, language: Pick<Language, 'comment' | 'label'>) => uncommented(line, language).replace(language.label, '');
