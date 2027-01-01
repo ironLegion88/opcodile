@@ -148,6 +148,7 @@ export default function CodeEditor() {
   const onMount: OnMount = (editor, monaco) => {
     edRef.current = editor;
     monacoRef.current = monaco;
+    editor.layout(); // it was made while hidden: without its height, every line would seem to be out of sight
     const unused = editor.getModel(); // the wrapper always makes an empty model
     showProgram(editor, monaco);
     unused?.dispose();

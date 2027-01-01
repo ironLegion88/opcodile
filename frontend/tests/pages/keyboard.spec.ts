@@ -144,7 +144,7 @@ test('a choice is one stop, and the arrow keys change it', async ({ page }) => {
   await expect(page.getByLabel('Write policy')).toHaveCount(0);
 });
 
-test('the words of Convert are one choice', async ({ page }) => {
+test('the words of Convert are one choice', async ({ page, browserName }) => {
   await open(page, '/convert');
   const words = page.getByRole('radio', { name: /^Read the bits of/ }), bits = page.getByRole('region', { name: 'Bit fields of the selected word' });
   await words.first().focus();
@@ -153,6 +153,7 @@ test('the words of Convert are one choice', async ({ page }) => {
   await expect(words.nth(1)).toBeFocused();
   await expect(bits).toContainText('lui $at, 0x1001');
   await page.keyboard.press('Shift+Tab');
+  if (browserName === 'firefox') await page.keyboard.press('Shift+Tab'); // it stops at whatever scrolls, here the list
   await expect(page.getByRole('button', { name: '.bin' })).toBeFocused();
   await page.getByRole('row').nth(4).click();
   await expect(words.nth(3)).toBeChecked();

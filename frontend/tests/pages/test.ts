@@ -5,25 +5,38 @@ export { expect };
 /** The routes, with what each is called. */
 export const PAGES = { '/': 'Code', '/datapath': 'Datapath', '/memory': 'Memory', '/profile': 'Profile', '/convert': 'Convert', '/learn': 'Learn' } as const;
 
+/** `agent` is what the browser says it is, where that must be something else than it would say. */
+export interface Options { agent: string | undefined }
+
+/**
+ * Two errors that do no harm. Monaco leaves the first one uncaught when a program goes within 50 ms of a move of the cursor,
+ * for which it looks for equal words; the second only says that a change of size is dealt with in the next frame.
+ */
+const HARMLESS = /^(Unhandled Promise Rejection: )?Canceled: Canceled$|^(Error: )?ResizeObserver loop /;
+
 /**
  * Pages of one browser context per worker, so that only the first one downloads the simulator. A page starts without a
  * draft or settings, and an error in its console fails the test.
  */
-export const test = base.extend<{ page: Page }, { warm: BrowserContext }>({
-  warm: [async ({ browser }, run) => {
-    const context = await browser.newContext();
+export const test = base.extend<{ page: Page }, { warm: BrowserContext } & Options>({
+  agent: [undefined, { scope: 'worker', option: true }],
+  warm: [async ({ browser, agent }, run) => {
+    const context = await browser.newContext({ userAgent: agent });
     await run(context);
     await context.close();
   }, { scope: 'worker' }],
-  page: async ({ warm, viewport, baseURL }, run) => {
+  page: async ({ warm, viewport, baseURL, browserName }, run) => {
     const page = await warm.newPage(), errors: string[] = [];
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    // Monaco leaves this one uncaught when a program goes within 50 ms of a move of the cursor, for which it looks for equal words
-    page.on('pageerror', (e) => { if (String(e) !== 'Canceled: Canceled') errors.push(String(e)); });
+    // Firefox and WebKit report every request that ends because its page is left, WebKit also when the next page has begun
+    let leaving = false;
+    const note = (error: string) => { if (!leaving && !HARMLESS.test(error)) errors.push(error); };
+    page.on('console', (m) => { if (m.type() === 'error') note(m.text()); });
+    page.on('pageerror', (e) => note(String(e)));
+    page.on('domcontentloaded', () => { leaving = false; });
     if (viewport) await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const goto = page.goto.bind(page);
-    page.goto = (path, options) => goto(new URL(path, baseURL).href, options);
+    page.goto = (path, options) => { leaving = browserName !== 'chromium'; return goto(new URL(path, baseURL).href, options); };
     await run(page);
     await page.evaluate(() => localStorage.clear());
     await page.close();
