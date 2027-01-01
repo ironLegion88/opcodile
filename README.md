@@ -93,7 +93,7 @@ Three things differ from MARS 4.5 on purpose. The app says so where each one com
 
 ## Quick start
 
-You need Node.js 20.6 or later (tested with Node 22).
+You need Node.js 20.9 or later (tested with Node 22).
 
 ```bash
 git clone https://github.com/ironLegion88/opcodile.git
