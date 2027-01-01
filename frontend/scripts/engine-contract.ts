@@ -4,6 +4,7 @@
  */
 import assert from 'assert/strict';
 import { EngineError, type Engine, type EngineStatus } from '../src/lib/engine/types';
+import type { ChallengeSpec } from '../src/isa/challenge';
 import type { PipelineState, SimState } from '../src/lib/types';
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -20,6 +21,14 @@ export const PROGRAMS = {
   tiny: 'main:\n    li $v0, 10\n    syscall\n',
   echo: 'main:\n    li $v0, 5\n    syscall\n    move $a0, $v0\n    li $v0, 1\n    syscall\n    li $v0, 10\n    syscall\n',
 };
+
+/** Two tests: twice 4, and twice -1. */
+export const DOUBLE: ChallengeSpec = {
+  format: 1, id: 'double', version: 1, isa: 'mips32', title: 'Twice as much', topic: 'Basics', level: 'Start here', teaches: 'Addition.',
+  brief: 'Return twice the argument.', routine: 'double', solution: [{ file: 'solution.s', name: 'One addition' }],
+  test: [{ name: '4', args: [4], returns: 8 }, { name: '-1', args: [-1], returns: -2 }],
+};
+const ADD_FOUR = 'double:\n    addiu $v0, $a0, 4\n    jr $ra\n';
 
 /** An engine and everything it reported, in order. */
 export class Client {
@@ -207,7 +216,65 @@ export const contract: { name: string; check: (make: () => Engine, quiet: number
       engine.dispose();
     },
   },
-  ...(['pause', 'load', 'reset'] as const).map((call) => ({
+  {
+    name: 'a check changes nothing, whatever the machine does',
+    check: async (make) => {
+      const client = new Client(make());
+      const { engine } = client;
+      const check = async () => {
+        const before = await engine.state(), { length } = client.ends();
+        const passed = await engine.check(ADD_FOUR, DOUBLE, 0), failed = await engine.check(ADD_FOUR, DOUBLE, 1);
+        assert.deepEqual([passed.status, passed.message, passed.costs?.instructions], ['passed', null, 2]);
+        assert.deepEqual([failed.status, failed.message, failed.line], ['failed', '`$v0` is 3, expected -2.', 2]);
+        assert.match((await engine.check('frobnicate', DOUBLE, 0)).message!, /frobnicate/);
+        const after = await engine.state();
+        if (before.state === 'running') assert(after.state === 'running' && after.run === before.run && after.steps! >= before.steps!);
+        else assert.deepEqual(after, before);
+        assert.equal(client.ends().length, length);
+        return before.state;
+      };
+      await engine.reset();
+      assert.equal(await check(), 'idle');
+      await client.open('main:\n    lw $t0, 1($zero)\n');
+      await engine.setConfig({ forwarding: false });
+      await engine.step();
+      assert.equal(await check(), 'error');
+      await client.open(PROGRAMS.echo);
+      await engine.step(5);
+      assert.equal(await check(), 'input_wait');
+      await client.open(PROGRAMS.endless);
+      await engine.run();
+      assert.equal(await check(), 'running');
+      assert.equal((await engine.pause()).state, 'paused');
+      assert.equal(await check(), 'paused');
+      assert.match((await refusal(engine.check('nop', { ...DOUBLE, hint: 'x' }, 0), 'refused')).message, /there is no key hint/);
+      engine.dispose();
+    },
+  },
+  {
+    name: 'a test is stepped through and run, and types its input',
+    check: async (make, quiet) => {
+      const client = new Client(make());
+      const { engine } = client;
+      await engine.setBreakpoints([]);
+      assert.equal((await engine.loadTest(ADD_FOUR, DOUBLE, 1)).state, 'loaded');
+      const returned = await engine.step(10);
+      assert.deepEqual([returned.state, returned.registers[2], returned.termination_reason], ['finished', 3, 'The routine returned.']);
+      assert.match((await refusal(engine.loadTest('nop', DOUBLE, 0), 'refused')).message, /needs that label/);
+      assert.equal((await engine.state()).state, 'finished'); // the program before it is still there
+
+      const typing: ChallengeSpec = { ...DOUBLE, routine: undefined, test: [{ name: '42', input: ['42'], output: '42' }] };
+      delete (typing as { routine?: string }).routine;
+      for (let i = 0; i < 2; i++) {
+        await engine.loadTest(PROGRAMS.echo, typing, 0);
+        client.states = [];
+        await engine.run();
+        assert.equal((await client.end('finished', quiet)).output, '42\n42');
+      }
+      engine.dispose();
+    },
+  },
+  ...(['pause', 'load', 'loadTest', 'reset'] as const).map((call) => ({
     name: `nothing of a run arrives after ${call}`,
     check: async (make: () => Engine, quiet: number) => {
       const client = new Client(make());
@@ -218,9 +285,9 @@ export const contract: { name: string; check: (make: () => Engine, quiet: number
         // Not awaited: a caller may ask for the next thing at once
         const started = engine.run();
         if (wait) { await started; await sleep(wait); }
-        const s = await (call === 'load' ? engine.load(program) : engine[call]());
+        const s = await (call === 'load' ? engine.load(program) : call === 'loadTest' ? engine.loadTest(ADD_FOUR, DOUBLE, 0) : engine[call]());
         await started;
-        assert.equal(s.state, { pause: 'paused', load: 'loaded', reset: 'idle' }[call]);
+        assert.equal(s.state, { pause: 'paused', load: 'loaded', loadTest: 'loaded', reset: 'idle' }[call]);
         assert.deepEqual(client.ends(), [], 'the run reported a last state although the call ended it');
         client.states = [];
         await sleep(quiet);

@@ -1,3 +1,4 @@
+import type { ChallengeSpec, Costs } from '../../isa/challenge';
 import type { AssembleResult, ConfigPatch, PipelineState, SimState } from '../types';
 
 /**
@@ -5,8 +6,8 @@ import type { AssembleResult, ConfigPatch, PipelineState, SimState } from '../ty
  * callers need to know nothing about how requests travel:
  *
  * 1. Requests are answered in the order they were made.
- * 2. After load, reset or pause resolves, no state of an earlier run arrives.
- * 3. onState delivers exactly one state that is not "running" for each run, unless one of those three
+ * 2. After load, loadTest, reset or pause resolves, no state of an earlier run arrives.
+ * 3. onState delivers exactly one state that is not "running" for each run, unless one of those
  *    calls ended the run.
  * 4. Requests made while the engine is starting, or before start(), wait for it.
  * 5. A request the engine refuses rejects with an EngineError. A reply that carries a state resolves,
@@ -42,6 +43,16 @@ export interface Engine {
   pipeline(cycle: number): Promise<PipelineState>;
   memory(addr: number, words: number): Promise<MemoryWindow>;
   setConfig(config: ConfigPatch): Promise<SimState & { message?: string }>;
+  /**
+   * What one test of a challenge (its number, from 0) says about a program. It runs on a machine of its own, with the
+   * settings of the challenge, so nothing that the other calls give changes.
+   */
+  check(source: string, challenge: ChallengeSpec, test: number): Promise<TestResult>;
+  /**
+   * Loads a program as a test begins it, to step through or to run. The lines of input that the test has are typed when
+   * the program asks. The settings of the timing stay as they are. Refused if the program cannot run the test.
+   */
+  loadTest(source: string, challenge: ChallengeSpec, test: number): Promise<SimState>;
 }
 
 export interface EngineEvents {
@@ -61,6 +72,22 @@ export type EngineStatus =
   | { phase: 'offline'; message: string }
   /** The engine stopped working and needs restart(). */
   | { phase: 'failed'; message: string };
+
+export interface TestResult {
+  /** not-built: no test can run, because of errors or a label that is missing. */
+  status: 'passed' | 'failed' | 'goal-missed' | 'not-built';
+  /** A sentence or two for the learner, with code in backquotes; null if the test passed. */
+  message: string | null;
+  /** The line of the program that it is about. */
+  line: number | null;
+  /** The two values or texts, where two are compared. */
+  expected: string | null;
+  actual: string | null;
+  /** Null if nothing ran. */
+  costs: Costs | null;
+  /** Empty if the test did not get as far. */
+  goals: { name: string; what: keyof Costs; have: number; limit: number; met: boolean }[];
+}
 
 export interface DisassembleResult { assembly_code: string; errors: { message: string; line?: number }[] }
 export interface MemoryWindow { base: number; words: number[] }

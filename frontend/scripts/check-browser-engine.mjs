@@ -62,6 +62,7 @@ try {
   failures = result.failures;
   console.log(failures.length ? `${failures.length} of ${result.count} engine checks failed in Chrome:\n  ${failures.join('\n  ')}`
     : `${result.count} engine checks passed in Chrome ${browser.version()}`);
+  result.measured.forEach((line) => console.log(line));
 } finally {
   await browser.close();
   server.close();

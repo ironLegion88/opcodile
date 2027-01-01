@@ -18,6 +18,7 @@ import logging
 import threading
 import uuid
 
+from backend.challenge import Challenge, ChallengeError, NotBuilt, Program
 from backend.isa import DEFAULT, module
 from backend.isa.base import MAX_STEPS, LoadError
 from backend.random_streams import SEED_MAX, SEED_MIN
@@ -46,6 +47,9 @@ class Session:
         self._slice = slice_seconds
         self._loop = None           # the latest run's yield_state generator, until that run ends
         self._last = {}             # run id -> its last state, until advance() hands it over
+        self._limit = 0             # instructions that the latest run may execute
+        self._clock = None          # the machine's own clock, while a loaded test has another in its place
+        self._forget_test()
         # Ids never repeat, not even after a restart: a client compares them only for equality
         self._ids = (f"{uuid.uuid4().hex[:8]}-{n}" for n in range(1, 1 << 62))
         # Held while the simulator is in use, never while a caller waits or sends something
@@ -101,11 +105,14 @@ class Session:
         "pause": "during pause request", "input": "providing input", "reset": "during simulation reset",
         "state": "getting simulator state", "breakpoints": "setting breakpoints", "memory": "reading memory",
         "pipeline": "reading the pipeline", "config": "updating config", "get_config": "reading config",
+        "check": "checking a program", "load_test": "loading a test",
     }
 
     def _state(self, state=None):
         """The simulator's state (or the one given), with the id of the latest run."""
         state = self.simulator.get_state() if state is None else state
+        if state["state"] == "finished" and state["pc"] == self._back:
+            state["termination_reason"] = "The routine returned."
         state["run"] = self.run
         return state
 
@@ -149,6 +156,7 @@ class Session:
         except LoadError as e:
             self.simulator.seed = before
             return 400, {"error": str(e)}
+        self._forget_test()
         self._end_run()
         return 200, self._state()
 
@@ -158,12 +166,22 @@ class Session:
         count = data.get("count", 1) if isinstance(data, dict) else 1
         if type(count) is not int or not 1 <= count <= MAX_STEP_COUNT:
             return 400, {"error": f"'count' must be an integer from 1 to {MAX_STEP_COUNT}."}
-        return 200, self._state(self.simulator.step(count))
+        before = self.simulator.steps_executed
+        state = self.simulator.step(count)
+        while (taken := self._type_line()) is not None:
+            left = count - (self.simulator.steps_executed - before)
+            state = self.simulator.step(left) if taken and left > 0 else self.simulator.get_state()
+            if not taken:
+                break
+        return 200, self._state(state)
 
     def _step_back(self, data):
         if self.simulator.state == "running":
             return 400, {"error": "Pause the running simulation before stepping backward."}
-        return 200, self._state(self.simulator.step_backward())
+        state = self.simulator.step_backward()
+        while self._typed and self._typed[-1] > self.simulator.steps_executed:
+            self._typed.pop()
+        return 200, self._state(state)
 
     def _run(self, data):
         limit = MAX_STEPS
@@ -175,8 +193,8 @@ class Session:
         if not self.simulator.prepare_run():
             return 400, {"error": f"Simulator not in a state that can run (state={self.simulator.state})."}
         self.run = next(self._ids)
-        self._loop = self.simulator.yield_state(limit, min_interval=EMIT_INTERVAL,
-                                                idle_interval=self._slice, prepared=True)
+        self._limit = self.simulator.steps_executed + limit
+        self._loop = self._started()
         return 200, {"message": "Simulation run started. State updates will stream via WebSocket.", "run": self.run}
 
     def _pause(self, data):
@@ -191,9 +209,12 @@ class Session:
         if self.simulator.state != "input_wait":
             return 400, {"error": "Simulator is not currently waiting for input."}
         taken = self.simulator.provide_input(str(data["input_data"]))
+        if self.simulator.state != "input_wait":
+            self._typed.append(self.simulator.steps_executed)       # takes the place of a line of the test
         return 200 if taken or self.simulator.state == "input_wait" else 400, self._state()
 
     def _reset(self, data):
+        self._forget_test()
         self.simulator.reset()
         self._end_run()
         return 200, self._state()
@@ -269,13 +290,72 @@ class Session:
     def _get_config(self, data):
         return 200, self.simulator.config
 
+    # --- Challenges ---
+
+    def _test(self, data):
+        """The learner's program, ready for the tests of a challenge, and the number of one of them."""
+        if not data or not isinstance(data.get("source"), str):
+            raise BadRequest("'source' must be text.")
+        try:
+            challenge = Challenge(data.get("challenge"))
+        except ChallengeError as e:
+            raise BadRequest(f"This challenge cannot be used. {e}") from None
+        if challenge.isa is not self.simulator.isa:
+            raise BadRequest(f"This challenge is for {challenge.isa.name}, and this simulator is for {self.simulator.isa.name}.")
+        n = data.get("test")
+        if type(n) is not int or not 0 <= n < len(challenge.tests):
+            raise BadRequest(f"'test' must be a whole number from 0 to {len(challenge.tests) - 1}.")
+        return Program(challenge, data["source"]), n
+
+    def _check(self, data):
+        """What one test of a challenge says about a program. It runs on a machine of its own."""
+        program, n = self._test(data)
+        return 200, program.check(n)
+
+    def _load_test(self, data):
+        """Loads a program as a test begins it. The session then types the test's input, each line when it is asked for."""
+        program, n = self._test(data)
+        clock = self._clock or self.simulator.clock
+        try:
+            program.load(n, self.simulator)
+        except NotBuilt as e:
+            return 400, {"error": e.args[0]}
+        self._clock, self._typed = clock, []
+        self._lines = program.challenge.tests[n].get("input", [])
+        self._back = program.back if program.challenge.routine else None
+        self._end_run()
+        return 200, self._state()
+
+    def _forget_test(self):
+        if self._clock:
+            self.simulator.clock, self._clock = self._clock, None
+        self._lines = []            # what the loaded test types
+        self._typed = []            # for each line that was typed, by the test or by hand, after how many instructions
+        self._back = None           # the address that the routine of the loaded test returns to
+
+    def _type_line(self):
+        """Types the test's next line if the program waits for one. Returns None if there is none to type, and otherwise
+        whether the program can go on. One that refuses the line waits for another, as it would from anyone who types."""
+        if self.simulator.state != "input_wait" or len(self._typed) >= len(self._lines):
+            return None
+        self.simulator.provide_input(self._lines[len(self._typed)])
+        if self.simulator.state != "input_wait":
+            self._typed.append(self.simulator.steps_executed)
+        return self.simulator.state == "paused"
+
     _OPS = {
         "assemble": _assemble, "disassemble": _disassemble, "load": _load, "step": _step, "step_back": _step_back,
         "run": _run, "pause": _pause, "input": _input, "reset": _reset, "state": _get_state,
         "breakpoints": _breakpoints, "memory": _memory, "pipeline": _pipeline, "config": _config, "get_config": _get_config,
+        "check": _check, "load_test": _load_test,
     }
 
     # --- Runs ---
+
+    def _started(self):
+        """The states of a run that the simulator is ready for."""
+        return self.simulator.yield_state(self._limit - self.simulator.steps_executed, min_interval=EMIT_INTERVAL,
+                                          idle_interval=self._slice, prepared=True)
 
     def is_running(self, run):
         """Whether advance(run) still has something to do: instructions to execute, or the run's last
@@ -297,6 +377,11 @@ class Session:
                 return self._last.pop(run)
             if state is None:
                 return None
+            if state["state"] == "input_wait" and self._type_line() is not None:
+                if self.simulator.resume_run():
+                    self._loop = self._started()
+                    return None
+                state = self.simulator.get_state()
             if state["state"] != "running":
                 self._loop = None
             return self._state(state)

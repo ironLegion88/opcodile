@@ -43,6 +43,27 @@ DRAW = ".text\nmain: li $v0, 41\n syscall\n li $v0, 1\n syscall\n li $v0, 10\n s
 LOOP = ".text\nmain: li $t0, 0\nloop: addiu $t0, $t0, 1\n b loop\n"
 TRAP = ".text\nmain: li $t0, 1\n lw $t1, 0($t0)\n"
 
+# Two challenges that use most of the format, and for each some programs: right, wrong in several ways, and not built
+TASK = {"format": 1, "id": "a-task", "version": 1, "isa": "mips32", "title": "A task", "topic": "Basics", "level": "Core",
+        "teaches": "Something.", "brief": "Do it.", "solution": [{"file": "solution.s", "name": "One"}]}
+SUM = {**TASK, "routine": "sum", "timing": {"forwarding": False, "predictor": "2bit", "l1d": {"miss_penalty": 3}},
+       "test": [{"name": "three", "data": {"numbers": [3, -4, 5], "text": "abc", "room": {"space": 8}}, "args": ["@numbers", 3], "returns": 4,
+                 "data_after": {"numbers": [3, -4, 5]}},
+                {"name": "none", "data": {"numbers": [99]}, "args": ["@numbers", 0], "returns": 0}],
+       "goal": [{"name": "fast", "test": "three", "cycles": 60}]}
+SUMS = {
+    "right": "sum: li $v0, 0\nnext: blez $a1, done\n lw $t0, 0($a0)\n addu $v0, $v0, $t0\n addiu $a0, $a0, 4\n addiu $a1, $a1, -1\n b next\ndone: jr $ra\n",
+    "never cleared": "sum: blez $a1, done\n lw $t0, 0($a0)\n addu $v0, $v0, $t0\n addiu $a0, $a0, 4\n addiu $a1, $a1, -1\n b sum\ndone: jr $ra\n",
+    "one too many": "sum: li $v0, 0\nnext: lw $t0, 0($a0)\n addu $v0, $v0, $t0\n addiu $a0, $a0, 4\n addiu $a1, $a1, -1\n bgez $a1, next\n jr $ra\n",
+    "slow": "sum: li $v0, 0\n li $t9, 30\nwait: addiu $t9, $t9, -1\n bnez $t9, wait\n li $v0, 4\n bnez $a1, done\n li $v0, 0\ndone: jr $ra\n",
+    "endless": "sum: lw $t0, 0($a0)\n b sum\n", "no label": "nop\n", "errors": "sum: frobnicate\n"}
+TALK = {**TASK, "test": [{"name": "a name", "labels": {"start": 40}, "registers": {"$a0": 2}, "input": ["Ada", "2"], "output": "Hi Ada 42"}]}
+TALKS = {
+    "right": ".data\nname: .space 16\nstart: .word 1\nhi: .asciiz \"Hi \"\n.text\nmove $s1, $a0\nla $a0, name\nli $a1, 4\nli $v0, 8\nsyscall\nli $v0, 5\nsyscall\n"
+             "lw $s0, start\naddu $s0, $s0, $v0\nla $a0, hi\nli $v0, 4\nsyscall\nla $a0, name\nsyscall\nli $a0, 32\nli $v0, 11\nsyscall\nmove $a0, $s0\nli $v0, 1\nsyscall\n",
+    "draws": ".data\nstart: .word 1\n.text\nli $v0, 30\nsyscall\nli $v0, 1\nsyscall\nli $v0, 41\nli $a0, 0\nsyscall\nli $v0, 1\nsyscall\n",
+    "asks again": ".data\nstart: .word 1\n.text\nmain: li $v0, 12\nsyscall\nb main\n"}
+
 
 class Script:
     def __init__(self):
@@ -175,6 +196,18 @@ class Script:
         for params in ({"addr": "0x10010002", "words": "3"}, {"addr": 268500992}, {"addr": "zz"}, {"words": 4}, {"addr": -4},
                        {"addr": 0, "words": 0}, {"addr": 0, "words": 257}, {"addr": "0xffffffff", "words": 2}):
             ask(f"memory: {json.dumps(params)}", "memory", params)
+
+        self.load("count", COUNT)
+        for name, challenge, programs in (("sum", SUM, SUMS), ("talk", TALK, TALKS)):
+            for program, source in programs.items():
+                for test in range(-1, len(challenge["test"])):
+                    ask(f"{name}, {program}: check {test}", "check", {"source": source, "challenge": challenge, "test": test})
+            ask(f"{name}: load a test", "load_test", {"source": programs["right"], "challenge": challenge, "test": 0})
+            self.run(f"{name}: run the test")
+            ask(f"{name}: step back", "step_back")
+        for program in ("no label", "errors"):
+            ask(f"sum, {program}: load a test", "load_test", {"source": SUMS[program], "challenge": SUM, "test": 0})
+        ask("a challenge with a key too many", "check", {"source": "", "challenge": {**SUM, "hint": "x"}, "test": 0})
 
         self.load("loop", LOOP)
         ask("loop: run", "run")

@@ -43,7 +43,7 @@ class ChallengeError(ValueError):
     """A challenge that breaks a rule of the format. The message says where, in words for its author."""
 
 
-class _NotBuilt(Exception):
+class NotBuilt(Exception):
     """A program that no test can run; args are the message and the line."""
 
 
@@ -279,9 +279,9 @@ class Program:
         self._words = [w["hex"] for w in self.built["machine_code"]]
         environment = self.isa.environment
         self._start = environment["start"]
-        # A routine returns to the last word where instructions can be, and no program is that long
+        # Where a routine returns to: the last word where instructions can be, and no program is that long
         text = next(s for s in environment["segments"] if "fetch" in s["access"] and s["first"] <= self._start["text"] <= s["last"])
-        self._back = text["last"] & ~3
+        self.back = text["last"] & ~3
 
     def append(self, source):
         """Adds instructions behind the last one, where a program goes on that does not end before."""
@@ -309,7 +309,7 @@ class Program:
             missed = next((g for g in goals if not g["met"]), None)
             if missed:
                 status, failure = "goal-missed", self._missed(missed, machine.timing.hot)
-        except _NotBuilt as e:
+        except NotBuilt as e:
             status, failure = "not-built", _Failed(*e.args)
         except _Failed as e:
             status, failure = "failed", e
@@ -317,18 +317,19 @@ class Program:
                 "expected": failure and failure.expected, "actual": failure and failure.actual, "costs": costs, "goals": goals}
 
     def load(self, n, machine):
-        """Loads test n into a machine, ready for its first instruction. The machine keeps its timing configuration."""
+        """Loads test n into a machine, ready for its first instruction. The machine keeps its timing configuration. Raises
+        NotBuilt if the program cannot run the test; the machine is then as it was."""
         challenge, test = self.challenge, self.challenge.tests[n]
         if self.built["errors"]:
             first = self.built["errors"][0]
-            raise _NotBuilt(first["message"], first.get("line") or None)
+            raise NotBuilt(first["message"], first.get("line") or None)
         entry = self.built["entry_point"]
         if challenge.routine:
             entry = self.labels.get(challenge.routine)
             if entry is None:
-                raise _NotBuilt(f"The tests call `{challenge.routine}`: your program needs that label.", None)
+                raise NotBuilt(f"The tests call `{challenge.routine}`: your program needs that label.", None)
             if not 0 <= entry - self._start["text"] < 4 * len(self._words):
-                raise _NotBuilt(f"The tests call `{challenge.routine}`, but there is no instruction at that label yet.", None)
+                raise NotBuilt(f"The tests call `{challenge.routine}`, but there is no instruction at that label yet.", None)
 
         base, image = self._start["data"], bytearray.fromhex(self.built["data_segment"])
         own, places, end = len(image), {}, 0
@@ -337,7 +338,7 @@ class Program:
             places[name] = (base + first, challenge._size(name, value, space=True))
             end = first + places[name][1]
         if base + end + GAP > self._start["heap"]:
-            raise _NotBuilt("The program's own data leave no room for the data of the test.", None)
+            raise NotBuilt("The program's own data leave no room for the data of the test.", None)
         if places:
             begin = min(a for a, _ in places.values()) - base - GAP
             image += bytes(begin - own) + bytes([FILLER]) * (end + GAP - begin)
@@ -352,7 +353,7 @@ class Program:
 
         spec = self.isa.registers["gpr"]
         registers = {r: wrong_value(r) for r in spec["names"] if r != spec["zero"] and r not in spec["pointers"].values()}
-        registers[challenge.calls["link"]] = self._back
+        registers[challenge.calls["link"]] = self.back
         registers.update(zip(challenge.calls["arguments"], (self._number(x, places) for x in test.get("args", []))))
         registers.update((challenge.numbers[name], self._number(x, places)) for name, x in test.get("registers", {}).items())
         machine.seed, machine.clock = SEED, Clock(TIME)
@@ -364,10 +365,10 @@ class Program:
         """The address of a label in the program's own data that has room for so many bytes, before the next label."""
         address = self.labels.get(name)
         if address is None:
-            raise _NotBuilt(f"The tests use `{name}`: your program needs that label in its data.", None)
+            raise NotBuilt(f"The tests use `{name}`: your program needs that label in its data.", None)
         end = min([a for a in self.labels.values() if a > address] + [self._start["data"] + own])
         if address < self._start["data"] or end - address < size:
-            raise _NotBuilt(f"The tests need {size} bytes at `{name}`, in the data of your program.", None)
+            raise NotBuilt(f"The tests need {size} bytes at `{name}`, in the data of your program.", None)
         return address
 
     @staticmethod
@@ -480,7 +481,7 @@ class Program:
         return _Failed(f"Still running after {self.challenge.stop_after:,} instructions, {where}.", first)
 
     def _ended(self, machine, run):
-        challenge, returned = self.challenge, machine.pc == self._back
+        challenge, returned = self.challenge, machine.pc == self.back
         returning = f"`{challenge.calls['return']}`"
         if machine.state == "error":
             raise _Failed(machine.error_message or "The simulator stopped with an error.", run.lines[-1] if run.lines else None)
