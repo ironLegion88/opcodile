@@ -55,8 +55,9 @@ class Machine(Protocol):
     retired: Any                    # the RetireRecord of the last step, or None if nothing retired
 
     def load_program(self, machine_code_hex, data_segment_hex, base_text: int = ..., base_data: int = ...,
-                     entry_point: Optional[int] = None) -> bool:
-        """Loads a program, or raises LoadError and leaves the machine as it was."""
+                     entry_point: Optional[int] = None, registers: Optional[dict] = None) -> bool:
+        """Loads a program, or raises LoadError and leaves the machine as it was. registers: {number: value} of
+        general registers that start with another value than they have in any loaded program."""
 
     def start_registers(self) -> dict:
         """{register file: [(number, value), ...]} of the registers that are not 0."""

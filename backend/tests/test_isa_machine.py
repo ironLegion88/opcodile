@@ -7,6 +7,7 @@ import re
 
 import pytest
 
+from backend.isa.base import LoadError
 from backend.isa.mips32 import MODULE
 from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS, OPCODE_NAMES, REGISTERS, UNMATCHED_CLASSES
 from backend.isa.mips32.assembler import MipsAssembler
@@ -123,6 +124,34 @@ def test_other_register_facts():
     assert set(MipsSimulator().coproc0.registers) == set(REGISTERS["cp0"]["names"])
 
 
+def test_registers_given_at_load():
+    """They replace 0 and the usual $gp and $sp, they are in the trace's header, and stepping back returns to them."""
+    sim = MipsSimulator()
+    sim.load_program(["00801021", "24840001"], "", registers={4: 0x10010000, 29: 0x7fffe000})  # addu $v0, $a0, $0; addiu $a0, $a0, 1
+    assert start_values("loaded")["gpr"] == {28: 0x10008000, 29: 0x7fffeffc}
+    assert dict(sim.start_registers()["gpr"]) == {4: 0x10010000, 28: 0x10008000, 29: 0x7fffe000}
+    sim.step(2)
+    assert (sim.registers[2], sim.registers[4]) == (0x10010000, 0x10010001)
+    sim.step_backward()
+    sim.step_backward()
+    assert (sim.registers[2], sim.registers[4]) == (0, 0x10010000)
+    sim.load_program(["00801021"], "")
+    assert sim.registers[4] == 0 and sim.registers[29] == 0x7fffeffc
+
+
+@pytest.mark.parametrize("registers, message", [
+    ({0: 1}, "Register 0 cannot start with a value"), ({32: 1}, "Register 32 cannot"), ({-1: 1}, "Register -1 cannot"),
+    ({4: -1}, r"The start value of \$a0 is not an unsigned 32-bit number: -1"), ({4: 1 << 32}, "4294967296"),
+])
+def test_registers_refused_at_load(registers, message):
+    sim = loaded(["24840001"])
+    sim.step()
+    before = sim.get_state()
+    with pytest.raises(LoadError, match=message):
+        sim.load_program(["00801021"], "", registers=registers)
+    assert sim.get_state() == before
+
+
 # --- Calls -----------------------------------------------------------------------------------------------
 
 def test_calls():
@@ -131,6 +160,19 @@ def test_calls():
         "arguments": "$a0 $a1 $a2 $a3", "results": "$v0 $v1", "saved": "$s0 $s1 $s2 $s3 $s4 $s5 $s6 $s7"}
     assert names[calls["link"]] == "$ra"
     assert all(spec["calls"] is None for file, spec in REGISTERS.items() if file != "gpr")
+
+
+def test_a_routine_can_be_called_by_itself():
+    """Started at its label, with arguments and an address to return to where no instruction is loaded, it ends there."""
+    calls = REGISTERS["gpr"]["calls"]
+    built = MipsAssembler().assemble(f"main: li $a0, 1\njal add\nadd: addu $v0, $a0, $a1\n{calls['return']}\nli $v0, 99")
+    assert built["errors"] == []
+    back = next(s["last"] for s in ENVIRONMENT["segments"] if "fetch" in s["access"]) & ~3
+    sim = MipsSimulator()
+    sim.load_program([word["hex"] for word in built["machine_code"]], "", entry_point=built["symbols"]["add"],
+                     registers={**dict(zip(calls["arguments"], [3, 4])), calls["link"]: back})
+    sim.run()
+    assert (sim.state, sim.pc, sim.registers[calls["results"][0]]) == ("finished", back, 7)
 
 
 # --- Memory ----------------------------------------------------------------------------------------------

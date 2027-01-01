@@ -243,7 +243,7 @@ Import the assembler and the machine inside these three methods: their files imp
 
 **The machine** inherits `MachineBase` from [`backend/machine.py`](../../backend/machine.py), which has the run loop, breakpoints and watchpoints, the timing configuration, the console's text and the page's view of memory. The comment on that class lists the attributes that `__init__` and `reset` have to set for it. The machine provides the rest:
 
-- `load_program` and `reset`, and `start_registers` for the header of a trace.
+- `load_program`, which can also be given values for general registers, `reset`, and `start_registers` for the header of a trace.
 - `retire_next`, which executes one instruction and then
   - leaves a `RetireRecord` ([`backend/trace.py`](../../backend/trace.py)) in `retired` with everything that the instruction did;
   - gives that record to the timing model, `self.timing.record()`, which returns a token for undoing it;
