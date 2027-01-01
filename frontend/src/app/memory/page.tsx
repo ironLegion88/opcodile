@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { hex, parseAddress } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
@@ -201,22 +201,23 @@ export default function MemoryPage() {
   const base = (target - (target % 16)) >>> 0;
   const region = regionOf(isa.environment, base), isText = region.id === 'text';
 
-  useEffect(() => { if (follow && live) setTarget(Math.max(0, (regs[sp] >>> 0) - 32)); }, [follow, live, regs, sp]);
+  // Each time the program moves on, the view goes back to the stack pointer
+  const following = follow && live ? regs : null;
+  const [followed, setFollowed] = useState(following);
+  if (following !== followed) {
+    setFollowed(following);
+    if (following) setTarget(Math.max(0, (following[sp] >>> 0) - 32));
+  }
 
-  const load = useCallback(async () => {
+  useEffect(() => {
     if (isText) return;
-    try {
-      const r = await engine.memory(base, WORDS);
-      setWords(r.words); setFetchErr(null);
-    } catch (e) {
+    engine.memory(base, WORDS).then((r) => { setWords(r.words); setFetchErr(null); }, (e) => {
       const mv = sim?.memory_view ?? {};
       setWords(Array.from({ length: WORDS }, (_, i) => mv[String(base + i * 4)]));
       const why = e instanceof EngineError && e.kind === 'refused' ? `The simulator did not read this memory: ${e.message}` : 'The simulator could not be asked.';
       setFetchErr(`${why} Only the words it has already reported are shown.`);
-    }
-  }, [base, isText, sim]);
-
-  useEffect(() => { void load(); }, [load, changeTick]);
+    });
+  }, [base, isText, sim, changeTick]);
 
   const changed = useMemo(() => new Map((sim?.last_change?.memory ?? []).map((m) => [m.addr - (m.addr % 4), m.old])), [sim]);
   const marks = useMemo(() => {

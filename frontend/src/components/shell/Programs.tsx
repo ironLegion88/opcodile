@@ -65,6 +65,14 @@ export default function Programs() {
   );
 }
 
+/** A line of the program menu. `leave` closes the menu, before anything that `act` opens takes the focus. */
+function Item({ text, act, leave, off = false }: { text: string; act: () => void; leave: () => void; off?: boolean }) {
+  return (
+    <button role="menuitem" tabIndex={-1} aria-disabled={off || undefined} onClick={off ? undefined : () => { leave(); act(); }}
+      className="block w-full h-9 px-3 text-left text-[13px] text-ink rounded-md truncate hover:bg-figure focus:bg-figure aria-disabled:text-ink-3 aria-disabled:hover:bg-transparent">{text}</button>
+  );
+}
+
 function ProgramMenu() {
   const fileName = useStudio((s) => s.fileName), own = useStudio((s) => s.own);
   const { close, duplicate, remove } = useStudio.getState();
@@ -86,10 +94,6 @@ function ProgramMenu() {
     else if (e.key === 'Escape') { e.preventDefault(); leave(); }
     else if (e.key === 'Tab') setShown(false);
   };
-  const item = (text: string, act: () => void, off = false) => (
-    <button role="menuitem" tabIndex={-1} aria-disabled={off || undefined} onClick={off ? undefined : () => { leave(); act(); }}
-      className="block w-full h-9 px-3 text-left text-[13px] text-ink rounded-md truncate hover:bg-figure focus:bg-figure aria-disabled:text-ink-3 aria-disabled:hover:bg-transparent">{text}</button>
-  );
 
   return (
     <div ref={area} className="relative" onBlur={(e) => { if (!area.current?.contains(e.relatedTarget)) setShown(false); }}>
@@ -99,14 +103,14 @@ function ProgramMenu() {
       </button>
       {shown && (
         <div role="menu" aria-label="Program menu" onKeyDown={onKeyDown} onMouseDown={stay} className="absolute z-40 top-full right-0 mt-1 p-1 max-w-[min(280px,calc(100vw-48px))] sm:max-w-[360px] rounded-lg border border-edge bg-sheet">
-          {item(`Rename ${fileName}…`, () => rename.current!.ask({ id: useStudio.getState().doc, name: fileName }))}
-          {item(`Duplicate ${fileName}`, duplicate)}
-          {item(`Download ${fileName}`, saveHere)}
-          {item(`Close ${fileName}`, () => close())}
-          {item(`Delete ${fileName}`, () => remove(), !own)}
+          <Item leave={leave} text={`Rename ${fileName}…`} act={() => rename.current!.ask({ id: useStudio.getState().doc, name: fileName })} />
+          <Item leave={leave} text={`Duplicate ${fileName}`} act={duplicate} />
+          <Item leave={leave} text={`Download ${fileName}`} act={saveHere} />
+          <Item leave={leave} text={`Close ${fileName}`} act={() => close()} />
+          <Item leave={leave} text={`Delete ${fileName}`} act={() => remove()} off={!own} />
           <div role="separator" className="my-1 border-t border-rule" />
-          {item('My programs…', () => list.current!.open())}
-          {item('Delete my work from this browser…', () => dialog.current?.showModal())}
+          <Item leave={leave} text="My programs…" act={() => list.current!.open()} />
+          <Item leave={leave} text="Delete my work from this browser…" act={() => dialog.current?.showModal()} />
         </div>
       )}
       <dialog ref={dialog} aria-labelledby="delete-all-h" className={`${DIALOG} max-w-[440px]`}>
