@@ -134,6 +134,14 @@ test('many tabs scroll by themselves, and the front one is in view', async ({ pa
   await page.keyboard.press('Home');
   await page.keyboard.press('Enter');
   await expect(tabs(page).first()).toBeInViewport({ ratio: 1 });
+  // The strip stays where it is when others are closed
+  await tabs(page).last().click();
+  await expect(tabs(page).last()).toHaveAttribute('aria-selected', 'true');
+  await strip(page).evaluate((el) => { el.scrollLeft = 0; });
+  const many = await tabs(page).count();
+  await tabs(page).first().getByTitle(/^Close /).click();
+  await expect(tabs(page)).toHaveCount(many - 1);
+  expect(await strip(page).evaluate((el) => el.scrollLeft)).toBe(0);
   expect(await page.evaluate(() => [document.documentElement, document.getElementById('content')!].map((el) => el.scrollWidth - el.clientWidth))).toEqual([0, 0]);
 });
 
@@ -158,6 +166,24 @@ test('a program is renamed, before anything is typed too, and not to a name that
   await expect(page.getByRole('button', { name: 'Program menu' })).toBeFocused();
   await menu(page, 'Duplicate lab2.s');
   await expect(tabs(page)).toHaveText(['mine.s', 'factorial.s', 'lab2.s', /^lab2(-2)?\.s$/]);
+});
+
+test('a long name leaves the program menu in the window', async ({ page }) => {
+  await open(page, '/');
+  const long = `${'a-long-name-'.repeat(6)}.s`;
+  await write(page, long, MINE);
+  await open(page, '/');
+  for (const width of [1440, 375, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.getByRole('button', { name: 'Program menu' }).click();
+    for (const item of await page.getByRole('menuitem').all()) {
+      const box = (await item.boundingBox())!;
+      expect(box.x, `${width}px`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${width}px`).toBeLessThanOrEqual(width);
+    }
+    await page.getByRole('menuitem', { name: `Close ${long}` }).press('Escape');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}px`).toBe(0);
+  }
 });
 
 test('My programs opens, renames and deletes, and takes a deletion back', async ({ page }) => {
