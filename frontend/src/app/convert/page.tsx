@@ -25,10 +25,11 @@ export default function ConvertPage() {
   const [result, setResult] = useState<AssembleResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [format, setFormat] = useState<Fmt>('hex');
-  const [sel, setSel] = useState(0);
+  const [chosen, setSel] = useState(0);
   const text = useRef<HTMLTextAreaElement>(null);
   const [hexIn, setHexIn] = useState(sampleWords);
-  const [disOut, setDisOut] = useState<{ word: number; text: string }[]>([]);
+  // What the simulator said about these words; until it has, and if it cannot, the page decodes them itself
+  const [answer, setAnswer] = useState<{ of: number[]; lines: string[] } | null>(null);
   // A text the simulator could not answer for is sent again when the simulator is back
   const ready = useStudio((s) => s.engineStatus.phase === 'ready');
   const unanswered = useRef(false);
@@ -39,16 +40,15 @@ export default function ConvertPage() {
 
   useEffect(() => {
     if (dir !== 'asm') return;
-    if (isStuckOn(src)) {
-      setResult(null);
-      setError('The simulator was assembling this text when it was stopped, so it has not tried again. Edit the text to try once more.');
-      return;
-    }
     const t = setTimeout(async () => {
+      if (isStuckOn(src)) {
+        setResult(null);
+        setError('The simulator was assembling this text when it was stopped, so it has not tried again. Edit the text to try once more.');
+        return;
+      }
       try {
         const r = await engine.assemble(src);
         setResult(r); setError(null);
-        setSel((s) => Math.min(s, Math.max(0, r.machine_code.length - 1)));
       } catch (e) {
         const stopped = e instanceof EngineError && e.kind === 'stopped';
         unanswered.current = e instanceof EngineError && e.kind !== 'refused' && !e.begun;
@@ -65,21 +65,18 @@ export default function ConvertPage() {
     return { ok: true as const, word: u32(parseInt(clean, 16)) };
   }), [hexIn]);
   const badHex = parsedHex.filter((p) => !p.ok);
+  const typed = useMemo(() => parsedHex.filter((p): p is { ok: true; word: number } => p.ok).map((p) => p.word), [parsedHex]);
 
   useEffect(() => {
-    if (dir !== 'dis') return;
-    const words = parsedHex.filter((p): p is { ok: true; word: number } => p.ok).map((p) => p.word);
-    setDisOut(words.map((w) => ({ word: w, text: decode(w).text })));
-    setSel((s) => Math.min(s, Math.max(0, words.length - 1)));
-    if (!words.length) return;
-    engine.disassemble(words.map((w) => '0x' + w.toString(16).padStart(8, '0'))).then((r) => {
+    if (dir !== 'dis' || !typed.length) return;
+    engine.disassemble(typed.map((w) => '0x' + w.toString(16).padStart(8, '0'))).then((r) => {
       // A line for each word, and one more if a branch leads to the end
-      const lines = r.assembly_code.split('\n');
-      setDisOut(words.map((w, i) => ({ word: w, text: lines[i] })));
+      setAnswer({ of: typed, lines: r.assembly_code.split('\n') });
     }).catch(() => { /* client decoding already shown */ });
-  }, [parsedHex, dir, decode]);
+  }, [typed, dir]);
 
-  const words = dir === 'asm' ? (result?.machine_code ?? []).map((m) => u32(parseInt(m.hex, 16))) : disOut.map((d) => d.word);
+  const words = dir === 'asm' ? (result?.machine_code ?? []).map((m) => u32(parseInt(m.hex, 16))) : typed;
+  const sel = Math.min(chosen, Math.max(0, words.length - 1));
   const lineOf = (i: number) => (result ? result.address_map[String(first + i * 4)] : undefined);
   const srcLines = src.split('\n');
   const show = (w: number) => (format === 'hex' ? hex(w) : format === 'bin' ? bin(w) : String(w));
@@ -155,7 +152,7 @@ export default function ConvertPage() {
                     {words.map((w, i) => {
                       const line = lineOf(i);
                       const from = line ? uncommented(srcLines[line - 1] ?? '', language) : '';
-                      const asmText = dir === 'asm' ? decode(w).text : disOut[i]?.text;
+                      const asmText = dir === 'dis' && answer?.of === typed ? answer.lines[i] : decode(w).text;
                       const pseudo = dir === 'asm' && from && statement(from, language).split(/[\s,]+/)[0] !== decode(w).mnemonic;
                       return (
                         <tr key={i} onClick={() => setSel(i)}
