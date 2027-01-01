@@ -19,6 +19,14 @@ const programs = new Map<DocId, {
   /** The line of the next instruction that the editor has scrolled to. It does so once, and then leaves the learner where they go. */
   revealed: number | null;
 }>();
+/** Forgets the programs that are not open any more. */
+const dropClosed = (open: { id: DocId }[]) => {
+  for (const [id, { model }] of programs) if (!open.some((o) => o.id === id)) { programs.delete(id); model.model.dispose(); }
+};
+/** How many editors there are: each drops the closed programs itself, once it shows another one. */
+let editors = 0;
+// On the other pages too: the draft for a challenge is opened again under the same id, and Undo must not bring back what was deleted
+useStudio.subscribe((now, before) => { if (!editors && now.open !== before.open) dropClosed(now.open); });
 
 function cssVar(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -142,12 +150,13 @@ export default function CodeEditor() {
       shownRef.current = now.doc;
       decoRef.current = []; // they were in the other model
     }
-    for (const [id, { model }] of programs) if (!now.open.some((o) => o.id === id)) { programs.delete(id); model.model.dispose(); }
+    dropClosed(now.open);
   };
 
   const onMount: OnMount = (editor, monaco) => {
     edRef.current = editor;
     monacoRef.current = monaco;
+    editors++;
     editor.layout(); // it was made while hidden: without its height, every line would seem to be out of sight
     const unused = editor.getModel(); // the wrapper always makes an empty model
     showProgram(editor, monaco);
@@ -201,6 +210,7 @@ export default function CodeEditor() {
 
   // Before the wrapper's own cleanup, which takes the editor away
   useLayoutEffect(() => () => {
+    if (edRef.current) editors--;
     if (edRef.current && shownRef.current !== null) programs.get(shownRef.current)?.model.leave(edRef.current);
     for (const action of actionsRef.current) action.dispose(); // they do not go with the editor
   }, []);

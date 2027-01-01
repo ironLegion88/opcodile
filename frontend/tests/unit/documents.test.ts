@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isaOf } from '@/isa';
-import { openDocuments, visible, type Documents, type Version } from '@/lib/documents';
+import { isProgramKey, openDocuments, visible, type Documents, type Version } from '@/lib/documents';
 import { FakeStorage } from './fake-storage';
 
-const { examples: EXAMPLES, newFile: EMPTY } = isaOf();
+const { examples: EXAMPLES, newFile: EMPTY, challenges: [{ spec: TASK, starter: STARTER }, { spec: OTHER }] } = isaOf();
 const DOC = 'opcodile.doc.v1.', VERSIONS = 'opcodile.versions.v1.', LAYOUT = 'opcodile.layout.v1', IMPORTED = 'opcodile.imported.v1';
+/** A challenge, its draft and what is kept of it once it is solved. */
+const C = `${TASK.isa}/${TASK.id}`, MINE = `challenge/${C}`, SOLVED = `opcodile.challenge.v1.${C}`;
 const DRAFT = 'mips-studio.source.v1', REPLACED = 'mips-studio.replaced.v1';
 
 let local: FakeStorage;
@@ -288,7 +290,7 @@ describe('two browser tabs', () => {
     expect(b.docs.get(id)!.source).toBe('mine'); // what this tab shows
     const copy = b.docs.edit(id, 'by b')!;
     expect(copy).toMatchObject({ saved: 'changed-elsewhere' });
-    expect(front(b.docs)).toMatchObject({ id: copy.id, name: 'mine-2.s', source: 'by b', origin: { kind: 'new' } });
+    expect(front(b.docs)).toMatchObject({ id: copy.id, name: 'mine-2.s', source: 'by b', origin: { kind: 'challenge', id: 'x' } });
     expect(tabs(b.docs)).toEqual([EXAMPLES[0].file, 'mine-2.s', 'mine.s']);
     expect(b.docs.get(id)).toMatchObject({ source: 'by a', origin: { kind: 'challenge', id: 'x' } });
     expect(b.docs.edit(copy.id, 'by b again')).toEqual({ id: copy.id, saved: 'saved' });
@@ -493,6 +495,243 @@ describe('versions', () => {
   });
 });
 
+describe('a challenge', () => {
+  const work = (source: string, more = {}) => ({ version: 1, source, costs: { instructions: 2, cycles: 6, stalls: 0 }, ...more });
+
+  it('opens beside the other programs with what it starts with, and is stored with the first change', () => {
+    const t = tab();
+    t.docs.add(mine());
+    expect(t.docs.openChallenge(C)).toBe(MINE);
+    expect(tabs(t.docs)).toEqual([EXAMPLES[0].file, 'mine.s', `${TASK.id}.s`]);
+    expect(front(t.docs)).toMatchObject({ id: MINE, source: STARTER, isa: TASK.isa, origin: { kind: 'challenge', id: C } });
+    expect(t.docs.isUnchanged(MINE)).toBe(true);
+    expect(storedDocs()).toHaveLength(1);
+    expect(front(t.reload())).toMatchObject({ id: MINE, source: STARTER });
+    expect(front(tab().docs).id).toBe(MINE);
+
+    expect(t.docs.edit(MINE, 'my answer')).toEqual({ id: MINE, saved: 'saved' });
+    expect(t.docs.versions(MINE)).toMatchObject([{ why: 'opened', source: STARTER }]);
+    t.docs.close(MINE);
+    expect(t.docs.openChallenge(C)).toBe(MINE);
+    expect(front(t.docs).source).toBe('my answer');
+    expect(t.docs.openChallenge(`${OTHER.isa}/${OTHER.id}`)).not.toBe(MINE);
+  });
+
+  it('is one tab, also under another name', () => {
+    const { docs } = tab();
+    docs.openChallenge(C);
+    docs.rename(MINE, 'answer.s');
+    docs.openNew();
+    expect(docs.openChallenge(C)).toBe(MINE);
+    expect(tabs(docs)).toEqual([EXAMPLES[0].file, 'answer.s', 'untitled.s']);
+  });
+
+  it('does not open if this page does not have it, but its draft stays a program', () => {
+    const t = tab();
+    for (const id of ['mips32/gone', TASK.id, '', 'another/x']) expect(t.docs.openChallenge(id)).toBeNull();
+    local.setItem(LAYOUT, JSON.stringify({ left: { tabs: ['challenge/mips32/gone', 'challenge/mips32/left'], front: 'challenge/mips32/gone' }, unchanged: [
+      { id: 'challenge/mips32/gone', name: 'gone.s', origin: { kind: 'challenge', id: 'mips32/gone' } }] }));
+    local.setItem(`${DOC}challenge/mips32/left`, JSON.stringify({ ...mine('mine', 'left.s'), origin: { kind: 'challenge', id: 'mips32/left' } }));
+    expect(tabs(tab().docs)).toEqual(['left.s']);
+  });
+
+  it('is the same draft in two browser tabs, as soon as the other one is looked at', () => {
+    const a = tab();
+    a.docs.openChallenge(C);
+    const b = tab();
+    a.docs.edit(MINE, 'by a');
+    expect(front(b.docs).source).toBe(STARTER);
+    expect(b.docs.catchUp()).toEqual([MINE]);
+    expect(front(b.docs)).toMatchObject({ id: MINE, source: 'by a' });
+    expect(b.docs.isUnchanged(MINE)).toBe(false);
+    expect(b.docs.edit(MINE, 'by b')).toEqual({ id: MINE, saved: 'saved' });
+  });
+
+  it('is found in each of two drafts after a conflict', () => {
+    const a = tab();
+    a.docs.openChallenge(C);
+    const b = tab();
+    a.docs.edit(MINE, 'by a');
+    const copy = b.docs.edit(MINE, 'by b')!;
+    expect(copy.saved).toBe('changed-elsewhere');
+    expect(front(b.docs)).toMatchObject({ id: copy.id, name: `${TASK.id}-2.s`, source: 'by b', origin: { kind: 'challenge', id: C } });
+    expect(b.docs.openChallenge(C)).toBe(MINE);
+    expect(front(b.docs).source).toBe('by a');
+    b.docs.remove(MINE);
+    expect(b.docs.openChallenge(C)).toBe(copy.id);
+    expect(tab().docs.openChallenge(C)).toBe(copy.id);
+  });
+
+  it('gets another id for its draft if that entry cannot be read, and is found again', () => {
+    local.setItem(DOC + MINE, '{"source": ');
+    const t = tab();
+    expect(t.docs.openChallenge(C)).toBe(MINE);
+    const { id } = t.docs.edit(MINE, 'my answer')!;
+    expect(id).not.toBe(MINE);
+    expect(tabs(t.docs)).toEqual([EXAMPLES[0].file, `${TASK.id}.s`]);
+    expect(t.reload().openChallenge(C)).toBe(id);
+    expect(front(t.docs).source).toBe('my answer');
+    expect(local.getItem(DOC + MINE)).toBe('{"source": ');
+  });
+
+  it('gets its deleted draft back, whatever is open by then', () => {
+    const { docs } = tab();
+    const begin = () => { docs.openChallenge(C); docs.edit(MINE, 'deleted'); return docs.remove(MINE)!; };
+    // Nothing
+    expect(docs.restore(begin())).toEqual({ id: MINE, saved: 'saved' });
+    expect(tabs(docs)).toEqual([EXAMPLES[0].file]);
+    // The challenge as it starts: that is the draft now
+    let removed = begin();
+    docs.openChallenge(C);
+    expect(docs.restore(removed)).toEqual({ id: MINE, saved: 'saved' });
+    expect(front(docs)).toMatchObject({ id: MINE, source: 'deleted' });
+    expect(docs.isUnchanged(MINE)).toBe(false);
+    // A new draft: that one stays where it is
+    removed = begin();
+    docs.openChallenge(C);
+    docs.edit(MINE, 'begun anew');
+    const before = docs.layout, back = docs.restore(removed);
+    expect(back.id).not.toBe(MINE);
+    expect(docs.layout).toEqual(before);
+    expect(front(docs).source).toBe('begun anew');
+    expect(docs.get(back.id)).toMatchObject({ source: 'deleted', name: `${TASK.id}-2.s`, origin: { kind: 'challenge', id: C } });
+  });
+
+  it('is solved with the program, its version and its costs, and keeps what this page does not know', () => {
+    const { docs } = tab();
+    docs.openChallenge(C);
+    docs.edit(MINE, 'my answer');
+    expect(docs.solved()).toEqual({});
+    local.setItem(SOLVED, JSON.stringify({ steps: [1], solved: false }));
+    expect(docs.solved()).toEqual({});
+    expect(docs.solve(C, work('my answer'), docs.era())).toBe('saved');
+    expect(json(SOLVED)).toEqual({ steps: [1], solved: true, ...work('my answer') });
+    expect(docs.solved()).toEqual({ [C]: work('my answer') });
+    docs.solve(C, work('better', { version: 2 }), docs.era());
+    expect(docs.solved()[C]).toEqual(work('better', { version: 2 }));
+    docs.solve(C, work('by an old page'), docs.era());
+    expect(docs.solved()[C]).toEqual(work('better', { version: 2 }));
+    expect(isProgramKey(SOLVED)).toBe(true);
+  });
+
+  it('counts as solved without what cannot be read', () => {
+    const { docs } = tab();
+    for (const [raw, expected] of [
+      ['{', undefined], ['5', undefined], ['{"solved": 1}', undefined], ['{"solved": true}', {}],
+      ['{"solved": true, "version": "2", "source": 5, "costs": {"cycles": 1}}', {}], ['{"solved": true, "version": 2}', { version: 2 }],
+    ] as const) {
+      local.setItem(SOLVED, raw);
+      expect(docs.solved()[C], raw).toEqual(expected);
+    }
+    local.setItem(SOLVED, '{');
+    docs.openChallenge(C);
+    docs.edit(MINE, 'my answer');
+    docs.solve(C, work('my answer'), docs.era());
+    expect(json(SOLVED)).toEqual({ solved: true, ...work('my answer') });
+  });
+
+  it('stays solved without its draft, whose text is gone until it is brought back', () => {
+    const { docs } = tab(), { version, costs } = work('');
+    docs.openChallenge(C);
+    docs.edit(MINE, 'solution');
+    docs.solve(C, work('solution'), docs.era());
+    docs.edit(MINE, 'changed since');
+    const removed = docs.remove(MINE)!;
+    expect(docs.solved()).toEqual({ [C]: { version, costs } });
+    expect([...local.entries.values()].join()).not.toMatch(/solution|changed since/);
+    docs.restore(removed);
+    expect(docs.solved()).toEqual({ [C]: work('solution') });
+
+    // Solved anew before the first one comes back
+    const first = docs.remove(MINE)!;
+    docs.openChallenge(C);
+    docs.edit(MINE, 'second');
+    docs.solve(C, work('second'), docs.era());
+    docs.restore(first);
+    expect(docs.solved()[C].source).toBe('second');
+  });
+
+  it('keeps its solution when only the other one of two drafts is deleted', () => {
+    const a = tab();
+    a.docs.openChallenge(C);
+    const b = tab();
+    a.docs.edit(MINE, 'solution');
+    const { id } = b.docs.edit(MINE, 'by b')!;
+    a.docs.solve(C, work('solution'), a.docs.era());
+    b.docs.restore(b.docs.remove(id)!);
+    b.docs.remove(id);
+    expect(a.docs.solved()[C].source).toBe('solution');
+    b.docs.openChallenge(C);
+    b.docs.restore(b.docs.remove(MINE)!);
+    expect(a.docs.solved()[C].source).toBe('solution');
+    b.docs.remove(MINE);
+    expect(a.docs.solved()[C]).not.toHaveProperty('source');
+  });
+
+  it('is solved without the text of a draft that was deleted during the check', () => {
+    const { docs } = tab();
+    docs.openChallenge(C);
+    docs.edit(MINE, 'my answer');
+    const since = docs.era();
+    docs.remove(MINE);
+    expect(docs.solve(C, work('my answer'), since)).toBe('saved');
+    expect(docs.solved()[C]).not.toHaveProperty('source');
+    expect(local.getItem(SOLVED)).not.toContain('my answer');
+  });
+
+  it('is not solved any more when all is deleted, here or in another browser tab', () => {
+    for (const who of ['a', 'b'] as const) for (const looked of [true, false]) {
+      local.clear();
+      const both = { a: tab(), b: tab() }, { docs } = both.a;
+      docs.openChallenge(C);
+      docs.edit(MINE, 'my answer');
+      docs.solve(C, work('my answer'), docs.era());
+      const since = docs.era();
+      both[who].docs.removeAll();
+      if (looked) docs.clearedElsewhere();
+      expect(docs.solve(C, work('my answer'), since)).toBeNull();
+      expect(docs.solved()).toEqual({});
+      expect([...local.entries.keys()]).not.toContain(SOLVED);
+      docs.clearedElsewhere();
+      docs.openChallenge(C);
+      expect(front(docs).source).toBe(STARTER);
+      docs.edit(MINE, 'again');
+      expect(docs.solve(C, work('again'), docs.era())).toBe('saved');
+    }
+  });
+
+  it('is worth more than earlier versions, and is known to this page if there is no room', () => {
+    const { docs } = tab();
+    docs.openChallenge(C);
+    docs.edit(MINE, 'my answer');
+    for (let i = 0; i < 3; i++) docs.addVersion(MINE, 'run', `${i}`.repeat(200));
+    local.room = local.used;
+    expect(docs.solve(C, work('my answer'), docs.era())).toBe('saved');
+    expect(docs.versions(MINE).length).toBeLessThan(4);
+
+    local.removeItem(SOLVED);
+    local.removeItem(VERSIONS + MINE);
+    local.room = local.used;
+    expect(docs.solve(C, work('my answer'), docs.era())).toBe('full');
+    expect(docs.solved()).toEqual({ [C]: work('my answer') });
+    local.room = Infinity;
+    expect(docs.saveUnsaved()).toEqual([]);
+    expect(json(SOLVED)).toEqual({ solved: true, ...work('my answer') });
+
+    const none = openDocuments(null, null);
+    none.openChallenge(C);
+    none.edit(MINE, 'my answer');
+    expect(none.solve(C, work('my answer'), none.era())).toBe('refused');
+    expect(none.solved()).toEqual({ [C]: work('my answer') });
+    none.remove(MINE);
+    expect(none.solved()[C]).not.toHaveProperty('source');
+    const since = none.era();
+    none.removeAll();
+    expect(none.solved()).toEqual({});
+    expect(none.solve(C, work('my answer'), since)).toBeNull();
+  });
+});
+
 describe('whatever happens in two browser tabs', () => {
   /** Numbers that are the same in each run of the test. */
   const numbers = (seed: number) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
@@ -502,10 +741,11 @@ describe('whatever happens in two browser tabs', () => {
       local = new FakeStorage();
       const next = numbers(seed * 7919), pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)];
       const both = [tab(), tab()], alive = new Set<string>(), log: string[] = [];
+      let solved = false;
       let typed = 0;
       for (let n = 0; n < 60; n++) {
         const t = pick(both), { docs } = t, open = docs.layout.left.tabs, id = pick(open), { source, name } = docs.get(id)!;
-        const what = pick(['edit', 'edit', 'edit', 'edit', 'example', 'new', 'close', 'open', 'rename', 'breakpoint', 'remove', 'restore', 'reload', 'version', 'room', 'again', 'look', 'look']);
+        const what = pick(['edit', 'edit', 'edit', 'edit', 'example', 'new', 'close', 'open', 'rename', 'breakpoint', 'remove', 'restore', 'reload', 'version', 'room', 'again', 'look', 'look', 'challenge', 'challenge', 'solve']);
         log.push(`${both.indexOf(t)} ${what} ${name}`);
         switch (what) {
           case 'edit': {
@@ -517,6 +757,8 @@ describe('whatever happens in two browser tabs', () => {
           }
           case 'example': docs.openExample(pick(EXAMPLES).id); break;
           case 'look': docs.catchUp(); break;
+          case 'challenge': docs.openChallenge(C); break;
+          case 'solve': solved = docs.solve(C, { version: 1, source, costs: { instructions: 1, cycles: 5, stalls: 0 } }, docs.era()) === 'saved' || solved; break;
           case 'new': docs.openNew(); break;
           case 'close': docs.close(id); break;
           case 'open': { const d = pick(docs.list()); if (d) docs.show(d.id); break; }
@@ -536,6 +778,7 @@ describe('whatever happens in two browser tabs', () => {
         const why = `seed ${seed}: ${log.join(', ')}`;
         const there = storedDocs(), texts = new Set([...there, ...both.flatMap((b) => b.docs.list())].map((d) => d.source));
         for (const text of alive) if (!texts.has(text)) expect.fail(`"${text.slice(0, 9)}" is lost. ${why}`);
+        for (const b of both) if (solved && !b.docs.solved()[C]) expect.fail(`The challenge is not solved any more. ${why}`);
         const names = there.map((d) => d.name.toLowerCase());
         if (new Set(names).size !== names.length) expect.fail(`Two documents have one name. ${why}`);
         for (const b of both) {

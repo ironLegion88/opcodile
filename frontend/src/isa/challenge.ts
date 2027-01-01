@@ -1,6 +1,9 @@
 import type { SimConfig } from '@/lib/types';
 import type { Example } from './types';
 
+/** The instructions after which a test is stopped, if the challenge does not say fewer. */
+export const STOP_AFTER = 20_000;
+
 /**
  * A challenge as its author wrote it, which is also what the simulator gets for a check. docs/spec/challenge-v1.md describes
  * every key; here are those that the pages read.
@@ -22,6 +25,8 @@ export interface ChallengeSpec {
   readonly hints?: readonly string[];
   /** The id of a guide on Learn. */
   readonly guide?: string;
+  /** Instructions after which a test is stopped. */
+  readonly stop_after?: number;
   readonly test: readonly {
     readonly name: string;
     /** Shows only its name until it fails. */
