@@ -96,11 +96,19 @@ def test_other_files_and_challenges_in_no_set(folder):
     assert "mips32/sets.toml: 'triple' is in no set" in found(folder)
 
 
-def test_a_solution_also_passes_with_the_lines_that_end_a_program(folder):
-    """A result in a register that they use would be lost, so `$v1` and not `$v0` is where this one goes wrong."""
-    source = ".text\naddu $s0, $a0, $a0\nli $v0, 1\nj end\nend:\n.data\nx: .word 1"
-    (folder / "solution.s").write_text(source, encoding="utf-8")
-    assert any("with the lines that end a program added, does not pass" in line for line in found(folder))
+def test_a_goal_leaves_room_for_the_lines_that_end_a_program(folder):
+    """A learner who ends the program with a system call takes two instructions more than one who does not."""
+    path = folder / "challenge.toml"
+    path.write_text(GOOD + '[[goal]]\nname = "short"\ntest = "a number"\ninstructions = 3\n', encoding="utf-8")
+    assert [line for line in found(folder) if "out of date" not in line] == []
+    path.write_text(path.read_text(encoding="utf-8").replace("= 3\n", "= 2\n"), encoding="utf-8")
+    assert ("mips32/double: solution.s, with the lines that end a program added, does not pass 'a number': "
+            "3 instructions, at most 2.") in found(folder)
+
+
+def test_a_solution_can_end_with_its_data(folder):
+    (folder / "solution.s").write_text(".text\naddu $s0, $a0, $a0\n.data\nx: .word 1\n", encoding="utf-8")
+    assert found(folder) == []
 
 
 def test_try(capsys, tmp_path):

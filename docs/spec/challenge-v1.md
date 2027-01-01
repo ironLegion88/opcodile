@@ -111,7 +111,7 @@ A key that is not on this page is an error.
 | `name` | required, different for each test |
 | `hidden` | `true` shows only the name until the test fails. It is for teaching, not for secrets: everything the page has can be read |
 | `data` | blocks of memory by name. The simulator places them |
-| `labels` | values for labels in the learner's own data, such as an array that the starter reserves |
+| `labels` | values for labels in the learner's own data, such as an array that the starter reserves. A value has to fit before the next label |
 | `registers` | without `routine`: general registers by name |
 | `args` | with `routine`: the arguments in order, as many as go in registers |
 | `input` | the lines typed at the console |
@@ -138,8 +138,8 @@ Every test needs at least one key of the second table.
 ### Rules that hold without being written
 
 1. **A block keeps every byte that `data_after` does not name**, also the rest of a block of which it names only the beginning. A program may change its own labels as it likes.
-2. **Memory that belongs to nobody is not touched.** The 64 bytes before and behind each block are off limits for reading and writing, whatever is there. Reading to the end of a block's last word is allowed.
-3. **A register that the test does not set holds a wrong value**, `0xbad…`, except the zero register and the stack, global and frame pointers. Nothing can count on a 0.
+2. **Memory that belongs to nobody is not touched.** The 64 bytes before and behind each block are off limits for reading and writing, whatever is there. Reading to the end of a block's last word is allowed. What a system call reads is not checked: a text that is printed without its zero byte goes on with `Z`, so compare the `output`.
+3. **A general register that the test does not set holds a wrong value**, `0xbad…`, except the zero register and the stack, global and frame pointers. Nothing can count on a 0 there. Floating-point registers, `HI` and `LO` begin with 0.
 4. **A routine** returns, gives back the saved registers and the three pointers, and does not write at or above the stack pointer that it was given.
 5. **A program** ends with a system call or after its last line. Returning from it with `jr $ra` fails the test.
 6. **A result cannot stand in a register that ending a program needs.** `li $v0, 10` overwrites `$v0`, so `registers_after` refuses `$v0` and `$a0`.
@@ -200,7 +200,7 @@ There is no goal on cycles per instruction, because adding useless instructions 
 
 Besides what breaks a rule above:
 
-- a solution that fails a test or a goal, or that takes more than a quarter of `stop_after`. A solution of a challenge without `routine` runs twice, the second time with the lines added that end a program;
+- a solution that fails a test or a goal, or that takes more than a quarter of `stop_after`. A solution of a challenge without `routine` runs twice, the second time with the lines added that end a program, so a goal on instructions has to leave room for them;
 - a starter that passes already;
 - a `wrong-*.s` that passes the test it names, or that does not run at all;
 - a challenge in no set or in two, an id in a set that does not exist, and an id that is in `retired`;

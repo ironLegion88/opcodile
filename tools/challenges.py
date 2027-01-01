@@ -60,8 +60,11 @@ class Entry:
             if path.name not in known and not re.fullmatch(r"wrong-[a-z0-9-]+\.s", path.name):
                 raise ChallengeError(f"{path.name} is no file of a challenge; an unused solution needs a [[solution]]")
 
-    def results(self, source):
+    def results(self, source, then=None):
+        """What each test says about a program, perhaps with more lines behind its last instruction."""
         program = Program(self.challenge, source)
+        if then:
+            program.append(then)
         return [program.check(n) for n in range(len(self.challenge.tests))]
 
     def problems(self):
@@ -69,11 +72,11 @@ class Entry:
         tests = self.challenge.tests
         for solution in self.challenge.solutions:
             source = text(self.folder / solution["file"])
-            variants = [("", source)]
+            variants = [("", None)]
             if not self.challenge.routine:      # also as a learner would end it who has learnt to
-                variants.append((", with the lines that end a program added,", source + "\n" + "\n".join(self.challenge.isa.environment["exit"]) + "\n"))
-            for how, program in variants:
-                for test, result in zip(tests, self.results(program)):
+                variants.append((", with the lines that end a program added,", "\n".join(self.challenge.isa.environment["exit"])))
+            for how, then in variants:
+                for test, result in zip(tests, self.results(source, then)):
                     if result["status"] != "passed":
                         yield f"{solution['file']}{how} does not pass {test['name']!r}: {result['message']}"
                     elif result["costs"]["instructions"] > self.challenge.stop_after / 4:

@@ -110,6 +110,13 @@ def test_labels_of_the_program():
     assert said(task({"labels": {"main": 1}, "output": ""}), ".text\nmain: nop")[0] == "not-built"
 
 
+def test_a_value_has_to_fit_before_the_next_label():
+    challenge = task({"labels": {"array": [1, 2, 3]}, "output": ""})
+    source = ".data\narray: .space {}\nn: .word 7\nm: .word 1\n.text\nnop"
+    assert said(challenge, source.format(12))[0] == "passed"
+    assert said(challenge, source.format(8)) == ("not-built", "The tests need 12 bytes at `array`, in the data of your program.", None)
+
+
 def test_a_global_main_is_where_a_program_starts():
     challenge = task({"registers_after": {"$t0": 1}})
     assert said(challenge, ".globl main\nli $t0, 2\nmain: li $t0, 1")[0] == "passed"
@@ -149,6 +156,8 @@ def test_wrong_values():
     assert said(challenge, "") == ("failed", "`$s0` was never set, expected 4.", None)
     assert said(challenge, SUM_LOOP.replace("move $s0, $zero", "nop")) == (
         "failed", "`$s0` is 0xbad01014, expected 4. It was worked out with a register that was never set.", 5)
+    given = task({"registers": {"$s0": 5}, "registers_after": {"$s0": 10}})
+    assert said(given, "nop") == ("failed", "`$s0` is 5, expected 10.", None) and check(given, "nop")["actual"] == "5"
     result = check(challenge, "li $s0, -4")
     assert (result["expected"], result["actual"], result["line"], result["status"]) == ("4", "-4", 1, "failed")
     assert call("f: li $v0, 5\njr $ra", returns=0xffffffff)[1] == "`$v0` is 5, expected 4294967295."
@@ -283,6 +292,10 @@ def test_goals():
     assert re.fullmatch(r"3\d\d cycles, at most 250\. Most were lost on line 7 \(\d+\) and line 4 \(40\)\.", result["message"])
     assert [(g["name"], g["what"], g["met"], g["limit"]) for g in result["goals"]] == [("fast", "cycles", False, 250), ("fast", "stalls", False, 0)]
     assert check(challenge, slow, 1)["status"] == "passed" and check(challenge, slow, 1)["goals"] == []
+    # A line that runs seldom and waits each time, beside many that run often
+    busy = "li $t0, 99\na: " + "nop\n" * 12 + "addiu $t0, $t0, -1\nnop\nnop\nbgtz $t0, a\nli $t0, 200\nb: lw $t1, 0($sp)\naddu $t2, $t1, $t1\naddiu $t0, $t0, -1\nbgtz $t0, b"
+    worst = said(task({"output": ""}, timing={"predictor": "2bit"}, goal=[{"name": "g", "test": "test 0", "cycles": 1}]), busy)
+    assert worst[1].endswith("Most were lost on line 22 (202) and line 20 (200).") and worst[2] == 22
     short = task({"output": ""}, goal=[{"name": "short", "test": "test 0", "instructions": 1}])
     assert said(short, "nop") == ("passed", None, None)
     assert said(short, "nop\nnop") == ("goal-missed", "2 instructions, at most 1.", None)

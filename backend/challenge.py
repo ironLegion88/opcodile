@@ -283,6 +283,13 @@ class Program:
         text = next(s for s in environment["segments"] if "fetch" in s["access"] and s["first"] <= self._start["text"] <= s["last"])
         self._back = text["last"] & ~3
 
+    def append(self, source):
+        """Adds instructions behind the last one, where a program goes on that does not end before."""
+        built = self.isa.assembler().assemble(source)
+        if built["errors"]:
+            raise ValueError(built["errors"][0]["message"])
+        self._words += [w["hex"] for w in built["machine_code"]]
+
     def check(self, n):
         """Runs test n on a machine of its own. What TestResult in frontend/src/lib/engine/types.ts describes."""
         challenge, test = self.challenge, self.challenge.tests[n]
@@ -301,7 +308,7 @@ class Program:
                      for g in challenge.goals if g["test"] == test["name"] for what in GOALS if what in g]
             missed = next((g for g in goals if not g["met"]), None)
             if missed:
-                status, failure = "goal-missed", self._missed(missed, stats)
+                status, failure = "goal-missed", self._missed(missed, machine.timing.hot)
         except _NotBuilt as e:
             status, failure = "not-built", _Failed(*e.args)
         except _Failed as e:
@@ -354,11 +361,12 @@ class Program:
         return run
 
     def _own_label(self, name, size, own):
-        """The address of a label in the program's own data that has room for so many bytes."""
+        """The address of a label in the program's own data that has room for so many bytes, before the next label."""
         address = self.labels.get(name)
         if address is None:
             raise _NotBuilt(f"The tests use `{name}`: your program needs that label in its data.", None)
-        if not 0 <= address - self._start["data"] <= own - size:
+        end = min([a for a in self.labels.values() if a > address] + [self._start["data"] + own])
+        if address < self._start["data"] or end - address < size:
             raise _NotBuilt(f"The tests need {size} bytes at `{name}`, in the data of your program.", None)
         return address
 
@@ -526,7 +534,7 @@ class Program:
             return
         expected, actual, name = self._shown(want, value, run), self._shown(have, value, run), self._name(register)
         line = run.wrote.get(register)
-        if line is None:
+        if line is None and run.registers.get(register) == wrong_value(register):
             raise _Failed(f"{name} was never set, expected {expected}.", None, expected)
         why = " It was worked out with a register that was never set." if have >> 20 == 0xBAD else ""
         raise _Failed(f"{name} is {actual}, expected {expected}.{why}", line, expected, actual)
@@ -575,12 +583,12 @@ class Program:
             message = f'Line {n + 1} of the output is "{a[n]}", expected "{b[n]}".'
         raise _Failed(message, None, want, have)
 
-    def _missed(self, goal, stats):
+    def _missed(self, goal, hot):
         message, line = f"{goal['have']:,} {goal['what']}, at most {goal['limit']:,}.", None
         if goal["what"] == "cycles":
             lost = {}
-            for h in stats["hot"]:      # "stall" counts every cycle that was lost there, also after a branch
-                lost[self._line(h["pc"])] = lost.get(self._line(h["pc"]), 0) + h["stall"]
+            for pc, (_, _, cycles) in hot.items():      # every cycle that was lost there, also after a branch
+                lost[self._line(pc)] = lost.get(self._line(pc), 0) + cycles
             most = sorted((x for x in lost.items() if x[1]), key=lambda x: (-x[1], x[0]))[:2]
             if most:
                 line = most[0][0]
