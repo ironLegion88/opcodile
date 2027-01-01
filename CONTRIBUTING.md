@@ -5,6 +5,7 @@ Bug reports, ideas and pull requests are welcome. This page says how changes rea
 ## Before you start
 
 - Comment on the issue before you start, so that nobody does the same work twice. Issues labelled `good first issue` are a good place to begin.
+- An issue is closed when its fix is merged into `develop`. The label `in next release` means that the fix is not on the site yet.
 - For a new feature or a larger change, open an issue first and wait for a reply. A small fix can go straight to a pull request.
 - For a bug, give the shortest program that shows it, what you expected and what happened. If MARS 4.5 does something else, say what it does.
 
