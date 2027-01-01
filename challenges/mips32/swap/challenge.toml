@@ -1,0 +1,37 @@
+format = 1
+id = "swap"
+version = 1
+isa = "mips32"
+title = "Swap two words"
+topic = "Basics"
+level = "Start here"
+teaches = "Only loads and stores touch memory: everything between them happens in registers."
+brief = '''
+`$a0` holds the address of one word in memory, and `$a1` the address of another.
+Swap the two words.
+
+Both can be the same address: then the word stays as it is.
+'''
+hints = [
+  "To change a word in memory, load it into a register first. `0($a0)` is the word at the address in `$a0`.",
+  "What is still in memory after the first store?",
+]
+
+[[test]]
+name = "4 and 9"
+data.first = [4]
+data.second = [9]
+registers = { "$a0" = "@first", "$a1" = "@second" }
+data_after.first = [9]
+data_after.second = [4]
+
+[[test]]
+name = "a word with itself"
+hidden = true
+data.first = [7]
+registers = { "$a0" = "@first", "$a1" = "@first" }
+data_after.first = [7]
+
+[[solution]]
+file = "solution.s"
+name = "Load both, then store both"
