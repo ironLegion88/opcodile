@@ -59,6 +59,10 @@ export class FakeEngine implements Engine {
   setConfig = vi.fn(async (config: ConfigPatch): Promise<SimState & { message?: string }> =>
     this.current = { ...this.current, config: { ...this.current.config, ...config } as SimConfig });
 
+  check = vi.fn<Engine['check']>(async () =>
+    ({ status: 'passed', message: null, line: null, expected: null, actual: null, costs: { instructions: 1, cycles: 5, stalls: 0 }, goals: [] }));
+  loadTest = vi.fn<Engine['loadTest']>(async (source) => this.load(await this.assemble(source)));
+
   private moveTo(steps: number): SimState {
     return this.current = { ...this.current, steps, history_depth: steps, pc: TEXT + 4 * steps, state: steps < this.length ? 'paused' : 'finished' };
   }
