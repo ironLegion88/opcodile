@@ -52,6 +52,7 @@ It's a web app built for people learning computer architecture on their own. The
 
 - **Convert:** assemble or disassemble, view words in hex, binary or decimal, read any word bit by bit, and export `.s`, `.hex` or `.bin`
 - **Learn:** eight example programs (procedures and the stack, console I/O, memory and caches, pipeline hazards, floating point), each opening in the editor with breakpoints where the interesting thing happens, plus short guides, a searchable instruction reference, a syscall table and answers to common questions
+- Several programs at once, kept in your browser with their breakpoints until you delete them; changing an example makes a program of your own
 - Light and dark themes, a layout that reflows for phones, and shareable deep links such as `/?example=factorial&step=22&input=5&tab=stack`
 
 <img alt="The Convert view: assembly on the left, machine code with pseudo-instruction markers on the right, and the selected word broken into opcode, rs, rt and immediate fields" src="docs/images/convert.png">
