@@ -131,6 +131,29 @@ test('Memory marks the block that is replaced next, by the policy', async ({ pag
   await expect(next).toHaveCount(0);
 });
 
+test('numbers of a run too long to time again say which settings they were counted with', async ({ page }) => {
+  await draft(page, '.data\nw: .word 1\n.text\nmain: li $t0, 70000\n la $t1, w\nloop: lw $t2, 0($t1)\n addiu $t0, $t0, -1\n bnez $t0, loop\n');
+  await open(page, '/memory');
+  await page.keyboard.press('F5');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Finished/, { timeout: 45_000 });
+  const old = page.getByRole('main').locator('p', { hasText: /^Counted with the settings before:/ }), ways = page.getByRole('columnheader', { name: /^Way/ });
+  const split = page.getByRole('img', { name: /^Address split/ }), bits = await split.getAttribute('aria-label');
+  await expect(old).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Ways' }).selectOption('4');
+  await expect(old).toContainText('4 KiB in blocks of 16 B, 2-way, LRU, write-back, miss penalty 0.');
+  await expect(ways).toHaveCount(2); // the cache as it is, not as it will be
+  await expect(split).toHaveAttribute('aria-label', bits!);
+  await page.getByRole('radio', { name: 'L1 instruction' }).check();
+  await expect(old).toHaveCount(0);
+
+  await go(page, 'Profile');
+  await expect(old).toContainText('before: another L1 data cache. The new ones');
+  await page.getByLabel('Branch predictor').selectOption('2bit');
+  await expect(old).toContainText('before: branch predictor always not taken, another L1 data cache.');
+  await go(page, 'Datapath');
+  await expect(old).toBeVisible();
+});
+
 test('the timing settings fit on a phone and at 400% zoom', async ({ page }) => {
   await open(page, `/datapath${FACTORIAL}`);
   for (const width of [360, 320]) {

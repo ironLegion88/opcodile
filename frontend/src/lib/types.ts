@@ -112,6 +112,8 @@ export interface SimState {
   config?: SimConfig;
   /** The run was too long to time again, so its pipeline, statistics and caches are those of the configuration before. */
   config_pending?: boolean;
+  /** With `config_pending`: that configuration before, which the run is still timed with until the next load or reset. */
+  counted_with?: SimConfig;
   /** The latest run: an id to compare for equality, or null before the first one. */
   run?: string | null;
 }
