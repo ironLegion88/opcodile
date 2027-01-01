@@ -1,0 +1,66 @@
+name: Fixed issues
+
+# GitHub acts on "Closes #N" only when a pull request reaches the default branch, which here is at the next release.
+# So a merge into develop closes the issues that its pull request names and gives them the label "in next release",
+# and a release takes the label away.
+#
+# It runs on the push and not on the pull request: a merged pull request from a fork would get a token that cannot
+# write. The description of a pull request is text from outside, and only the numbers in it reach the shell.
+
+on:
+  push:
+    branches: [main, develop]
+
+permissions: {}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  LABEL: in next release
+
+jobs:
+  close:
+    name: Close what a merge fixed
+    if: github.ref_name == 'develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Close the issues that the pull request names
+        run: |
+          merged=$(gh api "repos/$GH_REPO/pulls?state=closed&base=develop&sort=updated&direction=desc&per_page=100" \
+            --jq ".[] | select(.merge_commit_sha == \"$GITHUB_SHA\") | .number")
+          if [ -z "$merged" ]; then
+            echo "::error::No pull request into develop has the merge commit $GITHUB_SHA"
+            exit 1
+          fi
+          issues=$(gh api "repos/$GH_REPO/pulls/$merged" --jq '
+            [(.body // "") | gsub("<!--[\\s\\S]*?-->"; "")
+              | scan("(?i)\\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\\s+#([0-9]+)") | .[0]] | unique | .[]')
+          for issue in $issues; do
+            # A number can also be that of a pull request, and somebody may have closed the issue already
+            state=$(gh api "repos/$GH_REPO/issues/$issue" --jq 'if .pull_request then "a pull request" else .state end')
+            if [ "$state" != open ]; then
+              echo "#$issue is left alone: $state" | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            gh issue edit "$issue" --add-label "$LABEL"
+            gh issue close "$issue" --reason completed --comment "Fixed in #$merged. It goes live with the next release."
+            echo "#$issue is closed, fixed in #$merged" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  release:
+    name: Take the label off at a release
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Take the label off
+        run: |
+          for issue in $(gh issue list --state all --label "$LABEL" --limit 1000 --json number --jq '.[].number'); do
+            gh issue edit "$issue" --remove-label "$LABEL"
+          done
