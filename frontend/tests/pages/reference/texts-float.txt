@@ -253,8 +253,8 @@ Always taken
 2-bit saturating
 Branches resolved in
 ID EX MEM
-Cycles to multiply
-Cycles to divide
+Integer multiply, in cycles
+Integer divide, in cycles
 The stages in cycle 9, now
 IF
 lwc1 $f2, 12($t0)
@@ -500,8 +500,8 @@ Always taken
 2-bit saturating
 Branches resolved in
 ID EX MEM
-Cycles to multiply
-Cycles to divide
+Integer multiply, in cycles
+Integer divide, in cycles
 Table 1. Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a stall, a flush or filling the pipeline.
 Cycles spent on Cycles Share
 Finishing an instruction

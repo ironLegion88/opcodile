@@ -54,10 +54,10 @@ test('a slow multiplication is drawn as long as it lasts, and what waits behind 
   await expect(page.locator('header [role=status]')).toHaveText(/^Finished/);
   const held = diagramOf(page).getByText(/^held /);
   await expect(held).toHaveCount(0);
-  const cycles = page.getByLabel('Cycles to multiply');
+  const cycles = page.getByLabel('Integer multiply, in cycles');
   await cycles.fill('4');
   await cycles.press('Tab');
-  await expect(page.getByLabel('Cycles to divide')).toBeFocused();
+  await expect(page.getByLabel('Integer divide, in cycles')).toBeFocused();
   await expect(held).toHaveText(['held 3', 'held 3', 'held 3']);
   await expect(page.getByText(/^Slow instruction: /)).toBeVisible();
   await cycles.press('ArrowDown'); // each step of the arrows is taken at once
@@ -65,13 +65,25 @@ test('a slow multiplication is drawn as long as it lasts, and what waits behind 
   await expect(cycles).toHaveValue('3');
 });
 
+test('a slow division is drawn as long as it lasts', async ({ page }) => {
+  await draft(page, '.text\nmain: li $t0, 6\n div $t0, $t0\n mflo $t1\n');
+  await open(page, '/datapath');
+  await page.keyboard.press('F5');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Finished/);
+  const cycles = page.getByLabel('Integer divide, in cycles');
+  await cycles.fill('9');
+  await cycles.press('Enter');
+  await expect(diagramOf(page).getByText(/^held /)).toHaveText(['held 8', 'held 8']);
+  await expect.poll(async () => (await saved(page))?.ex_cycles.divide).toBe(9);
+});
+
 test('a number out of range is refused with a message, and the old one stays', async ({ page }) => {
   await open(page, `/datapath${FACTORIAL}`);
-  const cycles = page.getByLabel('Cycles to divide'), notice = page.getByRole('main').getByRole('alert');
+  const cycles = page.getByLabel('Integer divide, in cycles'), notice = page.getByRole('main').getByRole('alert');
   for (const text of ['101', '0', '']) {
     await cycles.fill(text);
     await cycles.press('Enter');
-    await expect(notice).toContainText('“Cycles to divide” takes a whole number from 1 to 100');
+    await expect(notice).toContainText('“Integer divide, in cycles” takes a whole number from 1 to 100');
     await expect(cycles).toHaveValue('1');
     await notice.getByRole('button', { name: 'Dismiss' }).click();
   }
@@ -124,9 +136,9 @@ test('the timing settings fit on a phone and at 400% zoom', async ({ page }) => 
   for (const width of [360, 320]) {
     await page.setViewportSize({ width, height: 800 });
     for (const [route, labels] of [
-      ['Datapath', ['Forwarding', 'Branch predictor', 'Branches resolved in', 'Cycles to multiply', 'Cycles to divide']],
+      ['Datapath', ['Forwarding', 'Branch predictor', 'Branches resolved in', 'Integer multiply, in cycles', 'Integer divide, in cycles']],
       ['Memory', ['Replacement', 'Write policy', 'Miss penalty, in cycles']],
-      ['Profile', ['Forwarding', 'Branch predictor', 'Branches resolved in', 'Cycles to multiply', 'Cycles to divide']],
+      ['Profile', ['Forwarding', 'Branch predictor', 'Branches resolved in', 'Integer multiply, in cycles', 'Integer divide, in cycles']],
     ] as const) {
       await go(page, route);
       for (const label of labels) {
