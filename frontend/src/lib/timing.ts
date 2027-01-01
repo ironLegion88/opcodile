@@ -1,4 +1,4 @@
-import type { CacheConfig, CacheState, PipelineState, RunStats, StageName, TraceEntry } from './types';
+import type { CacheConfig, CacheState, PipelineState, RunStats, SimConfig, StageName, TraceEntry } from './types';
 
 // What the pages work out from the answers of the timing model
 
@@ -77,6 +77,9 @@ export function lostCycles({ cycles, instructions, stalls, flushes, waits }: Run
   const rest = lost.reduce((left, l) => left - l.cycles, cycles - instructions);
   return [...lost, { to: 'Filling the pipeline', cycles: Math.max(0, rest) }];
 }
+
+/** Whether two configurations have the same cache. */
+export const sameCache = (a: SimConfig, b: SimConfig, level: 'l1d' | 'l1i') => JSON.stringify(a[level]) === JSON.stringify(b[level]);
 
 /** The way whose block the next miss in a set replaces. Null if there is an empty way or only one, or if the choice is random. */
 export function nextOut(ways: CacheState['sets'][number]['ways'], replacement: CacheConfig['replacement'] = 'lru'): number | null {

@@ -13,7 +13,7 @@ import { NumberField, SelectField } from '@/components/ui/Fields';
 import OtherRun from '@/components/ui/OtherRun';
 import Segmented from '@/components/ui/Segmented';
 import Sideways from '@/components/ui/Sideways';
-import { nextOut } from '@/lib/timing';
+import { nextOut, sameCache } from '@/lib/timing';
 import type { CacheConfig, CacheState, SimConfig } from '@/lib/types';
 
 const WORDS = 64;
@@ -28,7 +28,6 @@ const REPLACEMENT: Record<NonNullable<CacheConfig['replacement']>, { label: stri
   fifo: { label: 'FIFO', says: 'In a full set, a miss replaces the block that came in first (first in, first out), even if it was used since. It is marked “next”.' },
   random: { label: 'random', says: 'In a full set, a miss replaces one of the blocks at random, so none is marked as the next.' },
 };
-const PENDING = 'These sets are those of the settings before: the new ones apply from the next load or reset.';
 const NO_CHOICE = 'A direct-mapped cache has one place for each block, so there is nothing to choose: a miss replaces what is there.';
 const REPLACEMENTS = (['lru', 'fifo', 'random'] as const).map((r) => ({ value: r, label: REPLACEMENT[r].label }));
 
@@ -101,9 +100,10 @@ function CachePanel() {
   const cache: CacheState | undefined = sim?.cache?.[level];
   const cfg = sim?.config;
   if (!cache || !cfg) return <p className="caption">The L1 caches appear here once the simulator has started.</p>;
-  const conf = level === 'l1d' ? cfg.l1d : cfg.l1i, replacement = conf.replacement ?? 'lru';
-  const sets = conf.size / conf.block / conf.assoc;
-  const offBits = Math.log2(conf.block), idxBits = Math.log2(sets), tagBits = 32 - offBits - idxBits;
+  const conf = cfg[level];
+  const shown = (sim.counted_with ?? cfg)[level], replacement = shown.replacement ?? 'lru'; // the cache below, not always the one chosen
+  const sets = shown.size / shown.block / shown.assoc;
+  const offBits = Math.log2(shown.block), idxBits = Math.log2(sets), tagBits = 32 - offBits - idxBits;
   const s = cache.stats;
   const rate = s.accesses ? Math.round((s.hits / s.accesses) * 1000) / 10 : null;
   const update = (patch: Partial<SimConfig['l1d']>) => useStudio.getState().setConfig({ [level]: patch });
@@ -123,6 +123,10 @@ function CachePanel() {
         {level === 'l1d' && <SelectField label="Write policy" value={cfg.l1d.write_policy} options={WRITE_POLICIES} onChange={(p) => void update({ write_policy: p })} />}
         {conf.miss_penalty !== undefined && <NumberField key={level} label="Miss penalty, in cycles" value={conf.miss_penalty} min={0} max={1000} onChange={(n) => update({ miss_penalty: n })} />}
       </div>
+
+      {sim.counted_with && !sameCache(sim.counted_with, cfg, level) && (
+        <p className="m-0 text-[13px] text-ink-2"><span className="font-semibold">Counted with the settings before:</span> {shown.size / 1024} KiB in blocks of {shown.block} B, {shown.assoc === 1 ? 'direct-mapped' : `${shown.assoc}-way, ${REPLACEMENT[replacement].label}`}{'write_policy' in shown && `, ${shown.write_policy}`}{shown.miss_penalty !== undefined && `, miss penalty ${shown.miss_penalty}`}. The new ones apply from the next load or reset.</p>
+      )}
 
       <table className="w-full border-collapse border-y border-rule text-[13px]">
         <caption className="sr-only">Cache statistics</caption>
@@ -158,10 +162,10 @@ function CachePanel() {
         {cache.sets.length > 0 && (
           <Sideways label="Cache sets" rest="the ways">
             <table className="w-full border-collapse border-y border-rule mono text-[12.5px]">
-              <thead><tr className="text-[11px] text-ink-3 text-left border-b border-rule font-sans"><th className="py-1 font-semibold">Set</th>{Array.from({ length: conf.assoc }, (_, i) => <th key={i} className="py-1 font-semibold">Way {i}</th>)}</tr></thead>
+              <thead><tr className="text-[11px] text-ink-3 text-left border-b border-rule font-sans"><th className="py-1 font-semibold">Set</th>{Array.from({ length: shown.assoc }, (_, i) => <th key={i} className="py-1 font-semibold">Way {i}</th>)}</tr></thead>
               <tbody>
                 {cache.sets.slice(0, 24).map((set) => {
-                  const next = sim.config_pending ? null : nextOut(set.ways, replacement);
+                  const next = nextOut(set.ways, replacement);
                   return (
                     <tr key={set.index} className={`border-b border-rule last:border-b-0 ${cache.last?.set === set.index ? 'bg-control-tint' : ''}`}>
                       <td className="py-1 pr-2 text-ink-2">{set.index}</td>
@@ -177,7 +181,7 @@ function CachePanel() {
             </table>
           </Sideways>
         )}
-        <p className="m-0 text-[12.5px] text-ink-3">{sim.config_pending ? PENDING : conf.assoc > 1 ? REPLACEMENT[replacement].says : NO_CHOICE}</p>
+        <p className="m-0 text-[12.5px] text-ink-3">{shown.assoc > 1 ? REPLACEMENT[replacement].says : NO_CHOICE}</p>
       </div>
     </section>
   );
