@@ -1,0 +1,38 @@
+# Challenges
+
+A challenge is a small task with tests. The learner writes a program; Opcodile runs it on values that the tests set, and says in one sentence what is wrong, and on which line.
+
+You can write one if you know the assembly language. You do not need to know how Opcodile works, or Python.
+
+## Write one
+
+You need a copy of this repository and Python 3.11 or later, and nothing else. Run the commands from the root of the repository; if `python` is not found, try `python3`.
+
+1. Copy the folder `mips32/sum-array` and give it the name of your challenge, such as `mips32/double`. That name is its `id`.
+2. Change `challenge.toml`: the task, the hints and the tests. [The format](../docs/spec/challenge-v1.md) has an example and a table of every key.
+3. Write `solution.s`, which passes, and `starter.s`, which the learner begins with.
+4. Write a `wrong-*.s` for each mistake that you expect, and delete those of `sum-array`. The first line names the test that it fails.
+5. Add the id to `mips32/sets.toml`, where learners should meet it.
+6. See what a learner would read:
+
+   ```
+   python tools/challenges.py try double challenges/mips32/double/wrong-sign.s
+   ```
+
+7. Let the tool check everything, and write what the pages need:
+
+   ```
+   python tools/challenges.py gen
+   python tools/challenges.py check
+   ```
+
+## What makes a good one
+
+- **One idea.** If `teaches` needs two sentences, make two challenges.
+- **A brief that says everything that is checked**: where the values are, where the result goes, and what happens with an empty array or a negative number.
+- **A first test that is easy to follow by hand**, because the learner steps through it. The case that people forget comes second, as a `hidden` test.
+- **Messages that help.** Read what `try` says about your wrong programs. If a sentence would not help you, change the test.
+
+## Send it
+
+[CONTRIBUTING.md](../CONTRIBUTING.md) says how. Challenges are published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), so send only your own.
