@@ -24,6 +24,7 @@ class MachineBase:
     The caller may set seed, which the next reset or load uses, and clock (see below).
     reset() sets the rest of what is used here:
         state, error_message, pc                "idle", None and the address of the first instruction
+        steps_executed                          0: how many instructions ran, which step_backward takes off again
         memory                                  a dict of bytes by address; one that is missing is 0
         persistent_output, output_dropped       "" and 0: the console's text, and how much of it is no longer kept
         pause_requested, current_delta          False and None: the entry of the instruction being executed
@@ -97,6 +98,10 @@ class MachineBase:
         self.state = "running"
         self.pause_requested = False
         return True
+
+    def resume_run(self):
+        """Goes on with a run that stopped for input, once it has been given: False if it stops there for another reason."""
+        return self.state == "paused" and not self._watch_or_break_hit() and self.prepare_run()
 
     def _watch_or_break_hit(self):
         if self.history and self.watchpoints:

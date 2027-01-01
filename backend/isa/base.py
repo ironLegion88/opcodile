@@ -47,6 +47,7 @@ class Machine(Protocol):
     clock: Any                      # a function giving the time in milliseconds since 1970; the caller may replace it
     config: dict                    # the timing model's configuration
     pc: int
+    steps_executed: int             # instructions since the program was loaded; stepping back takes them off again
     instructions: list              # the loaded words
     text_base: int
     data_segment: bytearray         # the loaded data
@@ -76,6 +77,9 @@ class Machine(Protocol):
     def yield_state(self, step_limit: int = MAX_STEPS, min_interval: Optional[float] = None, clock=...,
                     idle_interval: Optional[float] = None, prepared: bool = False) -> Iterator[Optional[dict]]:
         """Runs the program and yields its states, and None where the caller may do something else."""
+
+    def resume_run(self) -> bool:
+        """Gets ready for yield_state() after input that a run waited for. False if it stops there for another reason."""
 
     def provide_input(self, input_data: str) -> bool:
         """Answers a syscall that waits for input. False if it was not waiting or the input is refused."""

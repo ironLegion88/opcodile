@@ -275,6 +275,158 @@ def test_the_pipeline_can_be_looked_at_whenever_no_run_moves_it(session):
         assert ask(session, "pipeline", {"cycle": stopped["pipeline"]["cycle"]}) == stopped["pipeline"]
 
 
+# --- Challenges ------------------------------------------------------------------------------------------
+
+TASK = {"format": 1, "id": "a-task", "version": 1, "isa": "mips32", "title": "A task", "topic": "Basics", "level": "Core",
+        "teaches": "Something.", "brief": "Do it.", "solution": [{"file": "solution.s", "name": "One"}]}
+DOUBLE = {**TASK, "routine": "double", "test": [{"name": "4", "args": [4], "returns": 8}, {"name": "-1", "args": [-1], "returns": -2}]}
+ADD_ONE = ".text\ndouble: addiu $v0, $a0, 4\n jr $ra\n"       # right for 4 only
+# Adds two typed numbers; the nop comes right behind the second read
+ADD_TYPED = ".text\nli $v0, 5\n syscall\n move $s0, $v0\n li $v0, 5\n syscall\n nop\n addu $s0, $s0, $v0\n"
+TYPED = {**TASK, "test": [{"name": "3 and 4", "input": ["3", "4"], "registers_after": {"$s0": 7}}]}
+
+
+def task(challenge, source, test=0):
+    return {"challenge": challenge, "source": source, "test": test}
+
+
+@pytest.mark.parametrize("before", ["idle", "stepping", "running", "input_wait", "error", "finished"])
+def test_a_check_leaves_the_machine_alone(session, before):
+    if before != "idle":
+        load(session, {"input_wait": READ, "error": ".text\nlw $t0, 1($zero)\n", "finished": SHORT}.get(before, INFINITE))
+        ask(session, "config", {"forwarding": False})
+        ask(session, "breakpoints", {"breakpoints": [0x00400004]} if before == "stepping" else {})
+        if before == "running":
+            run = start(session)
+            slices(session, run)
+        else:
+            ask(session, "step", {"count": 5})
+    state, points = ask(session, "state"), set(session.simulator.breakpoints)
+    assert state["state"] == {"stepping": "paused"}.get(before, before)
+    assert ask(session, "check", task(DOUBLE, ADD_ONE))["status"] == "passed"
+    failed = ask(session, "check", task(DOUBLE, ADD_ONE, 1))
+    assert (failed["status"], failed["message"]) == ("failed", "`$v0` is 3, expected -2.")
+    assert ask(session, "state") == state and session.simulator.breakpoints == points
+    if before == "running":
+        ask(session, "pause")
+        assert drain(session, run)[-1]["state"] == "paused"
+
+
+def test_a_loaded_test_begins_and_ends_as_the_check_runs_it(session):
+    load(session, INFINITE)
+    run = start(session)
+    slices(session, run)
+    state = ask(session, "load_test", task(DOUBLE, ADD_ONE, 1))
+    assert state["state"] == "loaded" and state["registers"][4] == 0xFFFFFFFF and state["registers"][8] >> 20 == 0xBAD
+    assert not session.is_running(session.run) or len(drain(session, run)) == 1       # the run before is over
+    state = ask(session, "step", {"count": 5})
+    assert (state["state"], state["termination_reason"], state["registers"][2]) == ("finished", "The routine returned.", 3)
+    assert ask(session, "step_back")["state"] == "paused"
+    assert "termination_reason" not in ask(session, "state")
+    assert ask(session, "step", {"count": 2})["termination_reason"] == "The routine returned."
+    # Without a routine, and in the next ordinary program, the end is what it always was
+    ask(session, "load_test", task(TYPED, "nop"))
+    assert "ran off the end" in ask(session, "step", {"count": 5})["termination_reason"]
+
+
+def finished(session, run):
+    state = drain(session, run)[-1]
+    return state["state"], state["registers"][16], state["output"]
+
+
+def test_the_input_of_a_loaded_test_types_itself(session):
+    def reload():
+        return ask(session, "load_test", task(TYPED, ADD_TYPED))
+
+    done = ("finished", 7, "3\n4\n")
+    reload()
+    assert finished(session, start(session)) == done
+    # In steps, one at a time, and in counted steps that end before, at and after a read
+    for count in (1, 2, 3, 4, 50):
+        state, asked = reload(), 0
+        while state["state"] in ("loaded", "paused"):
+            state, asked = ask(session, "step", {"count": count}), asked + count
+            assert state["steps"] == min(asked, 7)
+        assert (state["state"], state["registers"][16], state["output"]) == done
+    # Stepping back takes back what was typed, and it is typed again
+    states = [reload()]
+    while states[-1]["state"] != "finished":
+        states.append(ask(session, "step"))
+    for state in reversed(states[:-2]):         # the last step found no instruction, so there is nothing of it to undo
+        assert ask(session, "step_back")["output"] == state["output"]
+    assert finished(session, start(session)) == done
+
+
+def test_a_run_that_types_its_input_stops_where_any_run_does(session):
+    ask(session, "load_test", task(TYPED, ADD_TYPED))
+    after_first = 0x00400008
+    ask(session, "breakpoints", {"breakpoints": [after_first]})
+    run = start(session)
+    state = drain(session, run)[-1]
+    assert (state["state"], state["pc"], state["output"]) == ("paused", after_first, "3\n")
+    assert session.run == run
+    ask(session, "breakpoints", {"breakpoints": []})
+    state = drain(session, start(session, steps=3))[-1]          # the limit counts across the line that is typed
+    assert state["steps"] == 5 and "Maximum simulation steps" in state["error"]
+    assert finished(session, start(session)) == ("finished", 7, "3\n4\n")
+
+
+def test_more_input_than_the_test_has_is_typed_by_hand(session):
+    short = {**TASK, "test": [{"name": "one line", "input": ["3"], "registers_after": {"$s0": 7}}]}
+    ask(session, "load_test", task(short, ADD_TYPED))
+    assert drain(session, start(session))[-1]["state"] == "input_wait"
+    ask(session, "input", {"input_data": "4"})
+    assert finished(session, start(session)) == ("finished", 7, "3\n4\n")
+    refused = {**TASK, "test": [{"name": "no number", "input": ["x", "4"], "registers_after": {"$s0": 7}}]}
+    ask(session, "load_test", task(refused, ADD_TYPED))
+    state = ask(session, "step", {"count": 50})
+    assert state["state"] == "input_wait" and '"x" is not' in state["error"]
+    ask(session, "input", {"input_data": "3"})
+    assert finished(session, start(session)) == ("finished", 7, "3\n4\n")
+
+
+def test_nothing_of_a_test_stays_for_the_next_program(session):
+    numbers = ".text\nli $v0, 30\n syscall\n move $s0, $a0\n li $v0, 41\n li $a0, 0\n syscall\n"
+    ask(session, "load_test", task(TYPED, numbers))
+    first = ask(session, "step", {"count": 50})["registers"]
+    ask(session, "load_test", task(TYPED, numbers))
+    assert ask(session, "step", {"count": 50})["registers"] == first and first[16] == 0
+    for end in ("load", "reset"):
+        ask(session, "load_test", task(TYPED, READ))
+        if end == "reset":
+            ask(session, "reset")
+        load(session, READ)
+        assert ask(session, "step", {"count": 50})["state"] == "input_wait"
+    load(session, numbers)
+    assert session.simulator.seed is None
+    assert ask(session, "step", {"count": 3})["registers"][16] != 0         # the real time
+    session.simulator.clock = lambda: 1234
+    for _ in range(2):
+        ask(session, "load_test", task(TYPED, numbers))
+    assert ask(session, "step", {"count": 3})["registers"][16] == 0
+    load(session, numbers)
+    assert ask(session, "step", {"count": 3})["registers"][16] == 1234      # the clock that the caller had set
+
+
+@pytest.mark.parametrize("op", ["check", "load_test"])
+@pytest.mark.parametrize("params, message", [
+    (None, "'source' must be text"), (task(DOUBLE, 5), "'source' must be text"), ({"source": "nop", "test": 0}, "the challenge: must be a table"),
+    (task({**DOUBLE, "hint": "x"}, "nop"), "there is no key hint"), (task(DOUBLE, "nop", 2), "from 0 to 1"),
+    (task(DOUBLE, "nop", -1), "from 0 to 1"), (task(DOUBLE, "nop", True), "from 0 to 1"), (task(DOUBLE, "nop", None), "from 0 to 1")])
+def test_a_challenge_that_makes_no_sense_is_refused(session, op, params, message):
+    assert message in ask(session, op, params, 400)["error"]
+
+
+def test_a_program_that_cannot_run_the_test(session):
+    load(session, SHORT)
+    before = ask(session, "state")
+    for source, message in ((".text\nnop\n", "your program needs that label"), (".text\nfrobnicate\n", "frobnicate")):
+        assert message in ask(session, "load_test", task(DOUBLE, source), 400)["error"]
+        result = ask(session, "check", task(DOUBLE, source))
+        assert result["status"] == "not-built" and message in result["message"] and result["costs"] is None
+    assert ask(session, "state") == before
+
+
 def test_json_text_in_and_out(session):
     built = json.loads(session.request_json("assemble", json.dumps({"assembly": SHORT})))
     assert built["status"] == 200 and len(built["body"]["machine_code"]) == 3
