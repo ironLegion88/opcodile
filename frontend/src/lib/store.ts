@@ -192,8 +192,11 @@ export const otherRun = (s: Pick<Store, 'sim' | 'loaded' | 'doc'>): string | nul
   return where && `The machine still holds ${s.loaded!.name}, ${where}.`;
 };
 
-/** Where the run of a program has come to, if the machine holds it and it could still go on. */
-export const runOf = (s: Pick<Store, 'sim' | 'loaded'>, id: DocId): string | null => (s.sim && s.loaded?.doc === id && isUnderWay(s.sim) ? whereabouts(s.sim) : null);
+/** Where the run of a program has come to, if the machine holds it and it could still go on: an edit ends that. */
+export const runOf = (s: Pick<Store, 'sim' | 'loaded' | 'doc' | 'source' | 'stepping'>, id: DocId): string | null => {
+  if (!s.sim || s.loaded?.doc !== id || !isUnderWay(s.sim) || s.loaded.source !== (id === s.doc ? s.source : sourceOf(id))) return null;
+  return s.sim.state === 'running' || (s.stepping && s.sim.state === 'paused') ? 'running' : whereabouts(s.sim);
+};
 
 /** The program to show beside the editor, as a text and the addresses of its lines: the one in the machine if it is live, otherwise the last one without errors. */
 export const shownProgram = (s: Pick<Store, 'sim' | 'loaded' | 'source' | 'doc' | 'assembled' | 'assembledFor'>): { source: string; result: AssembleResult | null } =>
@@ -362,11 +365,13 @@ export const useStudio = create<Store>((set, get) => {
     set({ doc: doc === was ? id : doc, loaded: loaded?.doc === was ? { ...loaded, doc: id } : loaded });
   };
 
+  const sayTwo = (was: string, now: string) => set({ notice: { kind: 'info', text: `${was} was changed in another browser tab too. Your text is now ${now}, and the other one is open beside it.` } });
+
   /** What the page shows after a change of the program in the editor. */
   const changed = (was: DocId, { id, saved }: Kept) => {
     follow(was, id);
     const { name } = docs.get(id)!, { fileName, loaded, open, own } = get();
-    if (saved === 'changed-elsewhere') set({ notice: { kind: 'info', text: `${fileName} was changed in another browser tab too. Your text is now ${name}, and the other one is open beside it.` } });
+    if (saved === 'changed-elsewhere') sayTwo(fileName, name);
     // Not at every key: the list reads all programs
     const known = open.find((o) => o.id === id);
     if (own === docs.isUnchanged(id) || known?.name !== name || known.unsaved !== (saved === 'full' || saved === 'refused')) {
@@ -391,13 +396,6 @@ export const useStudio = create<Store>((set, get) => {
     set({ fileName: name, source, breakpoints, loaded: loaded?.doc === doc ? { ...loaded, name } : loaded });
     if (source !== before) { leaveLink(); assembleSoon(); }
     if (isLive(get())) void syncBreakpoints();
-  };
-
-  /** After a program was closed or deleted. Another one comes to the editor only if that one was there. */
-  const reordered = (id: DocId) => {
-    if (id !== get().doc) { set(lists()); return; }
-    leaveLink();
-    void bring();
   };
 
   /** The address of a link stands for its example only until the learner goes on to something else: opened again, it would hide that. */
@@ -520,30 +518,40 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     rename: (id, name) => {
-      const kept = docs.rename(id, name);
+      const before = docs.get(id)?.name, kept = docs.rename(id, name);
       if (kept === 'empty' || kept === 'taken') return kept;
       if (kept && id === get().doc) changed(id, kept);
       else if (kept) {
         follow(id, kept.id);
-        const { loaded } = get();
-        set({ loaded: loaded?.doc === kept.id ? { ...loaded, name: docs.get(kept.id)!.name } : loaded, ...lists() });
+        const { loaded } = get(), { name: now } = docs.get(kept.id)!;
+        set({ loaded: loaded?.doc === kept.id ? { ...loaded, name: now } : loaded, ...lists() });
+        if (kept.saved === 'changed-elsewhere') sayTwo(before!, now);
       }
       return null;
     },
 
     close: (id = get().doc) => {
-      const keeps = !docs.isUnchanged(id) && docs.get(id)?.name;
+      const front = id === get().doc, doc = docs.isUnchanged(id) ? null : docs.get(id);
       docs.close(id);
-      reordered(id);
-      if (!keeps || safeGet(CLOSED_KEY)) return;
+      leaveLink();
+      void bring();
+      if (!doc) return;
+      // Another browser tab has deleted it, and its text was only here
+      if (!docs.list().some((d) => d.id === id)) { set({ deleted: { doc, versions: [], front } }); return; }
+      if (get().notice || safeGet(CLOSED_KEY)) return;
       safeSet(CLOSED_KEY, 'yes');
-      if (!get().notice) set({ notice: { kind: 'info', text: `${keeps} is closed, not deleted: it is still under My programs.` } });
+      set({ notice: { kind: 'info', text: `${doc.name} is closed, not deleted: it is still under My programs.` } });
     },
 
     remove: (id = get().doc) => {
       const front = id === get().doc, own = !docs.isUnchanged(id), name = docs.get(id)?.name, deleted = docs.remove(id);
-      for (const { was, id: now } of docs.saveUnsaved()) follow(was, now); // there is room now
-      reordered(id);
+      // There is room now
+      for (const kept of docs.saveUnsaved()) {
+        if (kept.was === get().doc) changed(kept.was, kept);
+        else follow(kept.was, kept.id);
+      }
+      leaveLink();
+      void bring();
       if (deleted) set({ deleted: { ...deleted, front } });
       else if (own && name) set({ notice: { kind: 'info', text: `${name} was changed in another browser tab, so it is closed here and not deleted.` } });
     },

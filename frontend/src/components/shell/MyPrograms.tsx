@@ -41,7 +41,7 @@ export function RenameDialog({ ref }: { ref: React.Ref<RenameHandle> }) {
     <dialog ref={dialog} aria-labelledby="rename-h" onClose={() => setProgram(null)} className={`${DIALOG} max-w-[400px]`}>
       {program && (
         <form onSubmit={take} noValidate>
-          <h2 id="rename-h" className="m-0 text-[17px] font-bold">Rename {program.name}</h2>
+          <h2 id="rename-h" className="m-0 text-[17px] font-bold [overflow-wrap:anywhere]">Rename {program.name}</h2>
           <label className="block mt-3 text-[13px] text-ink-2">
             Name
             <input ref={field} defaultValue={program.name} onChange={() => setWrong(null)} spellCheck={false} autoComplete="off" maxLength={80}
@@ -86,6 +86,8 @@ const mine = ({ open, others }: { open: Listed[]; others: Listed[] }) => [...ope
 
 function Rows({ order, onRename, close }: { order: string[]; onRename: RenameHandle['ask']; close: () => void }) {
   const open = useStudio((s) => s.open), others = useStudio((s) => s.others), doc = useStudio((s) => s.doc), deleted = useStudio((s) => s.deleted);
+  // What the page has to say since the list was opened stands behind it
+  const notice = useStudio((s) => s.notice), [before] = useState(notice), news = notice === before ? null : notice?.text;
   const list = useRef<HTMLUListElement>(null), end = useRef<HTMLButtonElement>(null);
   const programs = mine({ open, others }).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   const focus = (at: number) => (list.current?.querySelectorAll<HTMLElement>('[data-delete]')[at] ?? end.current)?.focus();
@@ -124,7 +126,10 @@ function Rows({ order, onRename, close }: { order: string[]; onRename: RenameHan
         </ul>
       ) : <p className="caption py-4 border-y border-rule">There are none yet. A program is kept here as soon as you write one or change an example.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p role="status" className="m-0 flex-1 text-[13.5px]">{deleted && `${deleted.doc.name} was deleted.`}</p>
+        <div role="status" className="flex-1 min-w-0 text-[13.5px] [overflow-wrap:anywhere]">
+          {news && <p className="m-0">{news}</p>}
+          {deleted && <p className="m-0">{deleted.doc.name} was deleted.</p>}
+        </div>
         {deleted && <button onClick={undo} className={DIALOG_BUTTON}>Undo</button>}
         <button ref={end} onClick={close} className={DIALOG_BUTTON}>Close</button>
       </div>

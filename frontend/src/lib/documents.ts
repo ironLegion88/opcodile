@@ -385,9 +385,9 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
   const withBreakpoints = (l: Layout, id: DocId, breakpoints: number[]): Layout =>
     ({ ...l, unchanged: l.unchanged.map((u) => (u.id === id ? { ...u, breakpoints } : u)) });
 
-  /** Opens an unchanged program, or brings it to the front if it is open and still unchanged. */
+  /** Opens an unchanged program, or brings it to the front if it is open and still unchanged, its name too. */
   const openUnchanged = (u: Unchanged): DocId => {
-    const same = layout.unchanged.find((o) => o.isa === u.isa && JSON.stringify(o.origin) === JSON.stringify(u.origin));
+    const same = layout.unchanged.find((o) => o.isa === u.isa && o.name === u.name && JSON.stringify(o.origin) === JSON.stringify(u.origin));
     setLayout(withFront(same ? layout : { ...layout, unchanged: [...layout.unchanged, u] }, same?.id ?? u.id));
     return same?.id ?? u.id;
   };
@@ -495,8 +495,8 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     openNew,
     /** Shows an example that a link names, and nothing else. The next browser tab still starts with the learner's programs. */
     openAlone: (id: string, isa = isaOf().id): DocId | null => {
-      const here = layout.unchanged.find((u) => u.isa === isa && u.origin.kind === 'example' && u.origin.id === id);
-      const example = here ?? exampleOf(id, isa);
+      const original = exampleOf(id, isa);
+      const example = layout.unchanged.find((u) => u.isa === isa && u.name === original?.name && u.origin.kind === 'example' && u.origin.id === id) ?? original;
       if (example) setLayout(alone(example), false);
       return example?.id ?? null;
     },

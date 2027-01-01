@@ -87,7 +87,7 @@ function ProgramMenu() {
   };
   const item = (text: string, act: () => void, off = false) => (
     <button role="menuitem" tabIndex={-1} aria-disabled={off || undefined} onClick={off ? undefined : () => { leave(); act(); }}
-      className="w-full h-9 px-3 text-left text-[13px] text-ink rounded-md whitespace-nowrap hover:bg-figure focus:bg-figure aria-disabled:text-ink-3 aria-disabled:hover:bg-transparent">{text}</button>
+      className="block w-full h-9 px-3 text-left text-[13px] text-ink rounded-md truncate hover:bg-figure focus:bg-figure aria-disabled:text-ink-3 aria-disabled:hover:bg-transparent">{text}</button>
   );
 
   return (
@@ -97,7 +97,7 @@ function ProgramMenu() {
         <Ellipsis size={17} strokeWidth={1.8} />
       </button>
       {shown && (
-        <div role="menu" aria-label="Program menu" onKeyDown={onKeyDown} onMouseDown={stay} className="absolute z-40 top-full right-0 mt-1 p-1 rounded-lg border border-edge bg-sheet">
+        <div role="menu" aria-label="Program menu" onKeyDown={onKeyDown} onMouseDown={stay} className="absolute z-40 top-full right-0 mt-1 p-1 max-w-[min(280px,calc(100vw-48px))] sm:max-w-[360px] rounded-lg border border-edge bg-sheet">
           {item(`Rename ${fileName}…`, () => rename.current!.ask({ id: useStudio.getState().doc, name: fileName }))}
           {item(`Duplicate ${fileName}`, duplicate)}
           {item(`Download ${fileName}`, saveHere)}
