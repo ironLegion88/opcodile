@@ -1,0 +1,565 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isaOf } from '@/isa';
+import { openDocuments, type Documents, type Version } from '@/lib/documents';
+
+const { examples: EXAMPLES, newFile: EMPTY } = isaOf();
+const DOC = 'opcodile.doc.v1.', VERSIONS = 'opcodile.versions.v1.', LAYOUT = 'opcodile.layout.v1', IMPORTED = 'opcodile.imported.v1';
+const DRAFT = 'mips-studio.source.v1', REPLACED = 'mips-studio.replaced.v1';
+
+/** A browser's storage that can be full or forbidden. */
+class FakeStorage implements Storage {
+  entries = new Map<string, string>();
+  room = Infinity;
+  refuses = false;
+  get length() { return this.entries.size; }
+  get used() { return [...this.entries].reduce((n, [k, v]) => n + k.length + v.length, 0); }
+  key(i: number) { return [...this.entries.keys()][i] ?? null; }
+  getItem(k: string) { return this.entries.get(k) ?? null; }
+  removeItem(k: string) { this.entries.delete(k); }
+  clear() { this.entries.clear(); }
+  setItem(k: string, v: string) {
+    if (this.refuses) throw new DOMException('no', 'SecurityError');
+    const before = this.entries.get(k);
+    if (this.used - (before === undefined ? 0 : k.length + before.length) + k.length + v.length > this.room) throw new DOMException('full', 'QuotaExceededError');
+    this.entries.set(k, v);
+  }
+}
+
+let local: FakeStorage;
+beforeEach(() => { local = new FakeStorage(); });
+
+/** A browser tab, which can be loaded again. */
+function tab(session = new FakeStorage()) {
+  const t = { session, docs: openDocuments(local, session), reload: () => { t.docs = openDocuments(local, session); return t.docs; } };
+  return t;
+}
+const json = (key: string) => JSON.parse(local.getItem(key)!);
+const storedDocs = () => [...local.entries.keys()].filter((k) => k.startsWith(DOC)).map(json);
+const front = (docs: Documents) => docs.get(docs.layout.left.front)!;
+const tabs = (docs: Documents) => docs.layout.left.tabs.map((id) => docs.get(id)!.name);
+const mine = (source = 'mine', name = 'mine.s') => ({ name, source });
+
+describe('programs that nobody has changed', () => {
+  it('begin with the first example, and nothing is stored as a document', () => {
+    const { docs } = tab();
+    expect(front(docs)).toMatchObject({ name: EXAMPLES[0].file, source: EXAMPLES[0].source, breakpoints: EXAMPLES[0].breakpoints, origin: { kind: 'example', id: EXAMPLES[0].id } });
+    expect(docs.isUnchanged(docs.layout.left.front)).toBe(true);
+    expect(docs.list()).toEqual([]);
+  });
+
+  it('have a tab each, and come to the front if they are open', () => {
+    const { docs } = tab();
+    const id = docs.openExample(EXAMPLES[1].id), empty = docs.openNew();
+    expect(tabs(docs)).toEqual([EXAMPLES[0].file, EXAMPLES[1].file, 'untitled.s']);
+    expect(docs.openExample(EXAMPLES[1].id)).toBe(id);
+    expect(docs.layout.left.front).toBe(id);
+    expect(docs.openNew()).toBe(empty);
+    expect(docs.layout.left.tabs).toHaveLength(3);
+    expect(docs.openExample('nothing')).toBeNull();
+  });
+
+  it('stay as they are with other breakpoints or another name, also after the page is opened again', () => {
+    const t = tab(), id = t.docs.layout.left.front;
+    expect(t.docs.edit(id, EXAMPLES[0].source, [1, 2])).toEqual({ id, saved: 'saved' });
+    t.docs.rename(id, 'other.s');
+    expect(front(t.reload())).toMatchObject({ name: 'other.s', breakpoints: [1, 2] });
+    expect(storedDocs()).toEqual([]);
+  });
+
+  it('become a document with the first new text, and the original opens beside it', () => {
+    const t = tab(), id = t.docs.layout.left.front;
+    expect(t.docs.edit(id, 'changed\r\ntext\rhere', [2])).toEqual({ id, saved: 'saved' });
+    expect(storedDocs()).toMatchObject([{ id, name: EXAMPLES[0].file, source: 'changed\ntext\nhere', breakpoints: [2], origin: { kind: 'example', id: EXAMPLES[0].id } }]);
+    expect(t.docs.versions(id)).toMatchObject([{ why: 'opened', source: EXAMPLES[0].source }]);
+    const original = t.docs.openExample(EXAMPLES[0].id)!;
+    expect(original).not.toBe(id);
+    expect(tabs(t.docs)).toEqual([EXAMPLES[0].file, EXAMPLES[0].file]); // the original keeps its name
+    t.docs.edit(original, 'changed too');
+    expect(t.docs.get(original)!.name).toBe(EXAMPLES[0].file.replace('.s', '-2.s'));
+    expect(t.reload().get(id)!.source).toBe('changed\ntext\nhere');
+  });
+});
+
+describe('documents', () => {
+  it('stay when their tab is closed, and there is always a program in front', () => {
+    const { docs } = tab(), first = docs.layout.left.front;
+    const { id } = docs.add(mine()), other = docs.add(mine('other', 'other.s'));
+    docs.show(id);
+    docs.close(id);
+    expect(docs.layout.left.front).toBe(other.id);
+    docs.close(other.id);
+    expect(docs.layout.left.front).toBe(first);
+    docs.close(first);
+    expect(front(docs)).toMatchObject({ name: 'untitled.s', source: EMPTY });
+    expect(docs.list().map((d) => d.name).sort()).toEqual(['mine.s', 'other.s']);
+    expect(docs.show(id)).toBe(true);
+    expect(front(docs).source).toBe('mine');
+    expect(docs.show('nothing')).toBe(false);
+  });
+
+  it('have names of their own', () => {
+    const { docs } = tab();
+    docs.add(mine('a'));
+    const b = docs.add(mine('b')), c = docs.add(mine('c', 'MINE.S')), plain = docs.add(mine('d', 'notes')), plain2 = docs.add(mine('e', 'notes'));
+    expect([b, c, plain, plain2].map(({ id }) => docs.get(id)!.name)).toEqual(['mine-2.s', 'MINE-3.S', 'notes', 'notes-2']);
+    expect(docs.rename(b.id, ' Mine.s ')).toBe('taken');
+    expect(docs.rename(b.id, '  ')).toBe('empty');
+    expect(docs.rename(b.id, ' lab.s ')).toMatchObject({ saved: 'saved' });
+    docs.close(b.id);
+    docs.rename(b.id, 'lab1.s'); // also while it is closed
+    expect(json(DOC + b.id)).toMatchObject({ name: 'lab1.s', source: 'b' });
+  });
+
+  it('come last changed first', () => {
+    vi.useFakeTimers({ now: 1000 });
+    const { docs } = tab(), ids = ['a', 'b', 'c'].map((s) => { vi.advanceTimersByTime(10); return docs.add(mine(s, `${s}.s`)).id; });
+    vi.advanceTimersByTime(10);
+    docs.edit(ids[0], 'again');
+    expect(docs.list().map((d) => [d.name, d.changed])).toEqual([['a.s', 1040], ['c.s', 1030], ['b.s', 1020]]);
+    vi.useRealTimers();
+  });
+
+  it('can be deleted and brought back, with their versions', () => {
+    const { docs } = tab(), { id } = docs.add(mine());
+    docs.addVersion(id, 'run', 'before');
+    const removed = docs.remove(id)!;
+    expect([...local.entries.keys()].filter((k) => k.includes(id))).toEqual([]);
+    expect(docs.layout.left.tabs).not.toContain(id);
+    docs.add(mine('another'));
+    const back = docs.restore(removed);
+    expect(docs.get(back.id)).toMatchObject({ name: 'mine-2.s', source: 'mine' });
+    expect(docs.versions(back.id)).toMatchObject([{ source: 'before' }]);
+    expect(docs.layout.left.tabs).not.toContain(back.id);
+    expect(docs.remove(docs.openNew())).toBeNull(); // only closed
+  });
+
+  it('can all be deleted, with the programs of earlier releases but not the settings', () => {
+    local.setItem(DRAFT, JSON.stringify({ fileName: 'old.s', source: 'old' }));
+    local.setItem('mips-studio.config.v1', '{}');
+    const t = tab();
+    t.docs.add(mine());
+    t.docs.removeAll();
+    expect([...local.entries.keys()]).toEqual(['mips-studio.config.v1']);
+    expect(front(t.docs).source).toBe(EMPTY);
+    expect(t.reload().list()).toEqual([]);
+  });
+});
+
+describe('the format', () => {
+  it('needs only a name and a text, and keeps what it does not know', () => {
+    local.setItem(`${DOC}x`, JSON.stringify({ name: 'x.s', source: 'one\r\ntwo', folder: 'lab 1', origin: { kind: 'course', week: 3 } }));
+    const { docs } = tab();
+    expect(docs.list()).toMatchObject([{ id: 'x', isa: isaOf().id, source: 'one\ntwo', breakpoints: [], rev: '', changed: 0 }]);
+    docs.edit('x', 'three');
+    expect(json(`${DOC}x`)).toMatchObject({ source: 'three', folder: 'lab 1', origin: { kind: 'course', week: 3 } });
+  });
+
+  it('leaves entries alone that it cannot read', () => {
+    const damaged = { a: '{"name": ', b: '5', c: '{"name": "c.s"}', d: 'null', e: '' };
+    for (const [id, raw] of Object.entries(damaged)) local.setItem(DOC + id, raw);
+    const { docs } = tab();
+    expect(docs.list()).toEqual([]);
+    const { id, saved } = docs.add({ ...mine(), origin: { kind: 'challenge', id: 'x' } }, 'a');
+    expect(id).not.toBe('a');
+    expect(saved).toBe('changed-elsewhere');
+    expect(docs.get(id)!.origin).toEqual({ kind: 'challenge', id: 'x' }); // so the draft can still be found
+    docs.edit(id, 'more');
+    for (const [key, raw] of Object.entries(damaged)) expect(local.getItem(DOC + key)).toBe(raw);
+  });
+
+  it('closes a program of an instruction set that it does not know', () => {
+    local.setItem(`${DOC}x`, JSON.stringify({ ...mine('x', 'x.s'), isa: 'another' }));
+    local.setItem(LAYOUT, JSON.stringify({ left: { tabs: ['x'], front: 'x' } }));
+    const { docs } = tab();
+    expect(tabs(docs)).toEqual(['x.s']);
+    docs.close('x');
+    expect(front(docs)).toMatchObject({ isa: isaOf().id, source: EMPTY });
+  });
+
+  it('takes a layout only as far as it is there', () => {
+    local.setItem(`${DOC}x`, JSON.stringify(mine('x', 'x.s')));
+    for (const [layout, expected] of [
+      ['{', [EXAMPLES[0].file]], ['[]', [EXAMPLES[0].file]], [{ left: { tabs: ['gone'], front: 'gone' } }, [EXAMPLES[0].file]],
+      [{ left: { tabs: ['gone', 'x', 'x', 7], front: 'gone' } }, ['x.s']],
+      [{ left: { tabs: ['u', 'x'], front: 'u' }, unchanged: [{ id: 'u', name: 'u.s', isa: isaOf().id, origin: { kind: 'example', id: 'no longer there' } }] }, ['x.s']],
+      [{ left: { tabs: ['u', 'x'], front: 'u' }, unchanged: [{ id: 'u', name: 'u.s', isa: 'another', origin: { kind: 'new' } }] }, ['x.s']],
+      [{ left: { tabs: ['x'], front: 'x' }, unchanged: [{ id: 'x', name: 'y.s', origin: { kind: 'new' } }] }, ['x.s']], // stored by another browser tab
+    ] as const) {
+      local.setItem(LAYOUT, typeof layout === 'string' ? layout : JSON.stringify(layout));
+      const { docs } = tab();
+      expect(tabs(docs), JSON.stringify(layout)).toEqual(expected);
+      expect(docs.layout).toMatchObject({ right: { tabs: [], front: null }, active: 'left' });
+    }
+  });
+
+  it('keeps the other side of the page', () => {
+    for (const id of ['x', 'y']) local.setItem(DOC + id, JSON.stringify(mine(id, `${id}.s`)));
+    local.setItem(LAYOUT, JSON.stringify({ left: { tabs: ['x'], front: 'x' }, right: { tabs: ['y'], front: 'y', width: 3 }, active: 'right', unchanged: [], zoom: 2 }));
+    const { docs } = tab();
+    expect(docs.layout).toMatchObject({ right: { tabs: ['y'], front: 'y', width: 3 }, active: 'right', zoom: 2 });
+    docs.openNew();
+    expect(docs.layout.active).toBe('left');
+    docs.show('y');
+    expect(docs.layout).toMatchObject({ active: 'right', right: { tabs: ['y'] } });
+    docs.close('y');
+    expect(docs.layout).toMatchObject({ active: 'left', right: { tabs: [], front: null, width: 3 }, zoom: 2 });
+  });
+});
+
+describe('a storage that takes nothing', () => {
+  it('leaves the programs in memory, and says so', () => {
+    for (const why of ['full', 'refused'] as const) {
+      local = new FakeStorage();
+      const { docs } = tab();
+      if (why === 'full') local.room = local.used; else local.refuses = true;
+      const { id, saved } = docs.add(mine('a long text'.repeat(50)));
+      expect(saved).toBe(why);
+      docs.close(id);
+      expect(docs.list()).toMatchObject([{ id, name: 'mine.s' }]);
+      expect(docs.unsaved()).toEqual([{ id, name: 'mine.s', why }]);
+      expect(docs.edit(id, 'x'.repeat(600))).toEqual({ id, saved: why });
+      local.room = Infinity;
+      local.refuses = false;
+      expect(docs.saveUnsaved()).toEqual([{ was: id, id, saved: 'saved' }]);
+      expect(docs.unsaved()).toEqual([]);
+      expect(json(DOC + id).source).toBe('x'.repeat(600));
+    }
+  });
+
+  it('works without any storage', () => {
+    const docs = openDocuments(null, null), id = docs.layout.left.front;
+    expect(docs.edit(id, 'mine')).toEqual({ id, saved: 'refused' });
+    docs.openNew();
+    expect(docs.get(id)!.source).toBe('mine');
+    vi.stubGlobal('localStorage', undefined);
+    expect(front(openDocuments()).source).toBe(EXAMPLES[0].source);
+  });
+
+  it('does not lose a draft that is opened again under its id', () => {
+    const { docs } = tab();
+    local.refuses = true;
+    docs.add(mine('start'), 'c1');
+    docs.edit('c1', 'my work');
+    const again = docs.add(mine('start'), 'c1');
+    expect(again.id).not.toBe('c1');
+    expect(docs.get('c1')!.source).toBe('my work');
+    expect(docs.list().map((d) => d.source).sort()).toEqual(['my work', 'start']);
+  });
+
+  it('keeps the versions if a program does not fit without them either', () => {
+    const { docs } = tab(), { id } = docs.add(mine());
+    for (const s of ['a', 'b', 'c']) docs.addVersion(id, 'run', s.repeat(100));
+    const before = docs.versions(id);
+    local.room = local.used;
+    expect(docs.edit(id, 'x'.repeat(5000))).toMatchObject({ saved: 'full' });
+    expect(docs.versions(id)).toEqual(before);
+  });
+
+  it('stores what was waiting after another program is deleted', () => {
+    const { docs } = tab(), big = docs.add(mine('b'.repeat(2000), 'big.s'));
+    local.room = local.used + 300;
+    const { id, saved } = docs.add(mine('m'.repeat(1000)));
+    expect(saved).toBe('full');
+    docs.remove(big.id);
+    expect(docs.saveUnsaved()).toEqual([{ was: id, id, saved: 'saved' }]);
+    expect(json(DOC + id).source).toHaveLength(1000);
+  });
+
+  it('gives up old versions before a program: those of the program that rested longest first', () => {
+    vi.useFakeTimers({ now: 1000 });
+    const { docs } = tab();
+    const [old, recent] = ['old.s', 'recent.s'].map((name) => { vi.advanceTimersByTime(10); return docs.add(mine(name, name)).id; });
+    for (const id of [recent, old]) {
+      docs.addVersion(id, 'opened', `${'o'.repeat(500)}`);
+      for (let i = 0; i < 3; i++) docs.addVersion(id, 'run', `${i}`.repeat(500));
+    }
+    local.room = local.used;
+    expect(docs.edit(recent, 'r'.repeat(900))).toMatchObject({ saved: 'saved' });
+    expect(docs.versions(old).map((v) => v.source[0])).toEqual(['o', '2']);
+    expect(docs.versions(recent)).toHaveLength(4);
+    expect(docs.edit(recent, 'r'.repeat(5000))).toMatchObject({ saved: 'full' });
+    vi.useRealTimers();
+  });
+});
+
+describe('two browser tabs', () => {
+  it('start with the same programs, but not with the one of a link', () => {
+    const a = tab();
+    a.docs.add(mine());
+    const b = tab();
+    expect(tabs(b.docs)).toEqual(tabs(a.docs));
+    const linked = b.docs.openAlone(EXAMPLES[3].id)!;
+    expect(tabs(b.docs)).toEqual([EXAMPLES[3].file]);
+    expect(b.docs.openAlone(EXAMPLES[3].id)).toBe(linked);
+    expect(tabs(b.reload())).toEqual([EXAMPLES[3].file]);
+    expect(b.docs.openAlone('nothing')).toBeNull();
+    expect(tabs(tab().docs)).toEqual(tabs(a.docs));
+    b.docs.edit(b.docs.layout.left.front, 'changed');
+    expect(tabs(tab().docs)).toEqual([EXAMPLES[3].file]);
+    expect(tab().docs.list()).toHaveLength(2);
+  });
+
+  it('never overwrite each other', () => {
+    const a = tab(), { id } = a.docs.add({ ...mine(), origin: { kind: 'challenge', id: 'x' } }), b = tab();
+    expect(front(b.docs).source).toBe('mine');
+    a.docs.edit(id, 'by a', [1]);
+    expect(b.docs.get(id)!.source).toBe('mine'); // what this tab shows
+    const copy = b.docs.edit(id, 'by b')!;
+    expect(copy).toMatchObject({ saved: 'changed-elsewhere' });
+    expect(front(b.docs)).toMatchObject({ id: copy.id, name: 'mine-2.s', source: 'by b', origin: { kind: 'new' } });
+    expect(tabs(b.docs)).toEqual([EXAMPLES[0].file, 'mine-2.s', 'mine.s']);
+    expect(b.docs.get(id)).toMatchObject({ source: 'by a', origin: { kind: 'challenge', id: 'x' } });
+    expect(b.docs.edit(copy.id, 'by b again')).toEqual({ id: copy.id, saved: 'saved' });
+    expect(a.docs.edit(id, 'by a again')).toEqual({ id, saved: 'saved' });
+  });
+
+  it('can both change the example that they started with', () => {
+    const a = tab();
+    a.docs.openNew();
+    const b = tab(), [inA, inB] = [a, b].map((t) => t.docs.layout.left.front);
+    a.docs.edit(inA, 'by a');
+    expect(b.docs.show(inA)).toBe(true); // from the list
+    expect(front(b.docs).source).toBe('by a');
+    expect(b.docs.get(inB)!.source).toBe(EMPTY);
+    expect(b.docs.edit(inB, 'by b')).toEqual({ id: inB, saved: 'saved' });
+    expect(storedDocs().map((d) => [d.name, d.source]).sort()).toEqual([['untitled-2.s', 'by b'], ['untitled.s', 'by a']]);
+  });
+
+  it('keep on the screen what the other one deletes, and store it with the next change', () => {
+    const a = tab(), { id } = a.docs.add(mine()), b = tab();
+    expect(b.docs.get(id)).not.toBeNull();
+    const removed = a.docs.remove(id)!;
+    a.docs.add(mine('new one'));
+    expect(b.docs.get(id)!.source).toBe('mine');
+    expect(b.docs.edit(id, 'by b')).toEqual({ id, saved: 'saved' });
+    expect(json(DOC + id).name).toBe('mine-2.s');
+    const back = a.docs.restore(removed);
+    expect(back.id).not.toBe(id);
+    expect(a.docs.get(back.id)!.source).toBe('mine');
+    expect(json(DOC + id).source).toBe('by b');
+  });
+
+  it('do not delete a text of the other one that was never shown here', () => {
+    const a = tab(), { id } = a.docs.add(mine()), b = tab();
+    expect(b.docs.get(id)).not.toBeNull();
+    local.room = local.used;
+    expect(b.docs.edit(id, 'x'.repeat(500))).toMatchObject({ saved: 'full' });
+    a.docs.edit(id, 'by a');
+    expect(b.docs.remove(id)).toMatchObject({ doc: { source: 'x'.repeat(500) } });
+    expect(json(DOC + id).source).toBe('by a');
+
+    local.room = Infinity;
+    b.docs.show(id);
+    expect(front(b.docs).source).toBe('by a');
+    a.docs.edit(id, 'by a again');
+    expect(b.docs.remove(id)).toBeNull(); // only closed
+    expect(json(DOC + id).source).toBe('by a again');
+    expect(b.docs.remove(id)).toMatchObject({ doc: { source: 'by a again' } }); // from the list, which shows the new one
+  });
+
+  it('do not take a name that the other one has given meanwhile', () => {
+    const a = tab(), p = a.docs.add(mine('p', 'p.s')).id, q = a.docs.add(mine('q', 'q.s')).id, b = tab();
+    const room = local.room = local.used;
+    expect(a.docs.rename(p, 'a_long_name.s')).toMatchObject({ saved: 'full' });
+    local.room = Infinity;
+    b.docs.rename(q, 'a_long_name.s');
+    expect(room).toBeLessThan(local.used);
+    expect(a.docs.saveUnsaved()).toEqual([{ was: p, id: p, saved: 'saved' }]);
+    expect(storedDocs().map((d) => d.name).sort()).toEqual(['a_long_name-2.s', 'a_long_name.s']);
+  });
+});
+
+describe('the programs of earlier releases', () => {
+  const old = (source: string, more = {}) => JSON.stringify({ fileName: 'mine.s', source, exampleId: null, breakpoints: [2], ...more });
+
+  it('open as documents, the draft in front, and only once', () => {
+    local.setItem(REPLACED, old('replaced', { exampleId: EXAMPLES[1].id, fileName: EXAMPLES[1].file }));
+    local.setItem(DRAFT, old('draft\r\n'));
+    const t = tab();
+    expect(tabs(t.docs)).toEqual([EXAMPLES[1].file, 'mine.s']);
+    expect(front(t.docs)).toMatchObject({ source: 'draft\n', breakpoints: [2], origin: { kind: 'new' } });
+    expect(t.docs.list().find((d) => d.source === 'replaced')!.origin).toEqual({ kind: 'example', id: EXAMPLES[1].id });
+    expect(local.getItem(DRAFT)).toBe(old('draft\r\n')); // for a site that goes back
+    t.docs.edit(t.docs.layout.left.front, 'changed since');
+    expect(t.reload().list()).toHaveLength(2);
+    expect(tab().docs.list()).toHaveLength(2);
+    local.setItem(DRAFT, old('written by an old page'));
+    expect(front(t.reload()).source).toBe('written by an old page');
+    expect(t.docs.list()).toHaveLength(3);
+  });
+
+  it('open the example or the empty program that was not changed', () => {
+    local.setItem(DRAFT, old(EXAMPLES[2].source, { exampleId: EXAMPLES[2].id, fileName: EXAMPLES[2].file }));
+    const { docs } = tab();
+    expect(tabs(docs)).toEqual([EXAMPLES[2].file]);
+    expect(front(docs).breakpoints).toEqual([2]);
+    local.clear();
+    local.setItem(DRAFT, old(EXAMPLES[0].source, { exampleId: EXAMPLES[0].id })); // the one that is open at first
+    expect(front(tab().docs)).toMatchObject({ source: EXAMPLES[0].source, breakpoints: [2] });
+    local.clear();
+    local.setItem(DRAFT, old(EMPTY, { fileName: 'untitled.s' }));
+    expect(tabs(tab().docs)).toEqual(['untitled.s']);
+    expect(storedDocs()).toEqual([]);
+  });
+
+  it('do nothing if they cannot be read or are empty', () => {
+    for (const raw of ['{"source": ', '5', 'null', '{"fileName": "mine.s"}', old(' \n'), '']) {
+      local.clear();
+      local.setItem(DRAFT, raw);
+      expect(tabs(tab().docs), raw).toEqual([EXAMPLES[0].file]);
+    }
+  });
+
+  it('are not lost or doubled if this is interrupted, at whatever point', () => {
+    for (let writes = 0; writes < 12; writes++) {
+      local.clear();
+      local.setItem(REPLACED, old('replaced', { fileName: 'replaced.s' }));
+      local.setItem(DRAFT, old('draft'));
+      let left = writes;
+      const set = local.setItem;
+      local.setItem = (k, v) => { if (!left--) throw new Error('the page is gone'); if (left >= 0) set.call(local, k, v); };
+      tab();
+      local.setItem = set;
+      const { docs } = tab();
+      expect(docs.list().map((d) => d.source).sort(), `${writes} writes`).toEqual(['draft', 'replaced']);
+      expect(tab().docs.list()).toHaveLength(2);
+    }
+  });
+
+  it('are taken over later if there is no room now', () => {
+    local.setItem(DRAFT, old('d'.repeat(500)));
+    local.room = local.used + 200;
+    const t = tab();
+    expect(front(t.docs).source).toBe('d'.repeat(500));
+    expect(t.docs.unsaved()).toHaveLength(1);
+    local.room = Infinity;
+    expect(front(t.reload()).source).toBe('d'.repeat(500));
+    expect(t.docs.unsaved()).toEqual([]);
+  });
+
+  it('are not taken over again when there was no room at first', () => {
+    for (const end of ['edit', 'remove'] as const) {
+      local = new FakeStorage();
+      local.setItem(DRAFT, old('d'.repeat(500)));
+      local.room = local.used + 200;
+      const t = tab(), { id } = front(t.docs);
+      local.room = Infinity;
+      if (end === 'edit') t.docs.edit(id, 'edited'); else t.docs.remove(id);
+      expect(t.reload().list().map((d) => d.source)).toEqual(end === 'edit' ? ['edited'] : []);
+    }
+  });
+
+  it('are gone with the document that was made from them', () => {
+    local.setItem(REPLACED, old('replaced'));
+    local.setItem(DRAFT, old('draft'));
+    const t = tab(), { id } = front(t.docs);
+    t.docs.edit(id, 'changed since');
+    t.docs.remove(id);
+    expect(local.getItem(DRAFT)).toBeNull();
+    expect(local.getItem(REPLACED)).not.toBeNull();
+    local.removeItem(IMPORTED); // as if it could not be written
+    const replaced = t.docs.list().find((d) => d.source === 'replaced')!;
+    t.docs.remove(replaced.id);
+    expect(t.reload().list()).toEqual([]);
+  });
+});
+
+describe('versions', () => {
+  const at = (docs: Documents, id: string) => docs.versions(id).map((v) => v.source);
+
+  it('leave out a text that is the newest already, and programs without a document', () => {
+    const { docs } = tab(), { id } = docs.add(mine());
+    for (const s of ['a', 'a', 'b', 'a']) docs.addVersion(id, 'run', s);
+    expect(at(docs, id)).toEqual(['a', 'b', 'a']);
+    docs.addVersion(docs.openNew(), 'run', 'x');
+    expect([...local.entries.keys()].filter((k) => k.startsWith(VERSIONS))).toEqual([VERSIONS + id]);
+    local.setItem(VERSIONS + id, '[{"at": 1, "why": "run", "source": "a"}, 5, {"at": 2}]');
+    expect(at(docs, id)).toEqual(['a']);
+    local.setItem(VERSIONS + id, '{');
+    expect(at(docs, id)).toEqual([]);
+  });
+
+  it('are twenty at most: the first, the newest five, and of the others those that stand apart', () => {
+    vi.useFakeTimers({ now: 0 });
+    const { docs } = tab(), { id } = docs.add(mine());
+    docs.addVersion(id, 'opened', 'opened');
+    for (let day = 0; day < 10; day++) for (let run = 0; run < 20; run++) {
+      vi.advanceTimersByTime(run ? 60_000 : 86_400_000);
+      docs.addVersion(id, 'run', `${day}:${run}`);
+      if (day === 0 && run === 3) docs.addVersion(id, 'replaced', 'replaced');
+    }
+    const kept = at(docs, id);
+    expect(kept).toHaveLength(20);
+    expect(kept[0]).toBe('opened');
+    expect(kept).toContain('replaced');
+    expect(kept.slice(-5)).toEqual([15, 16, 17, 18, 19].map((run) => `9:${run}`));
+    for (let day = 0; day < 10; day++) expect(kept).toContain(`${day}:0`);
+    vi.useRealTimers();
+  });
+
+  it('take a million characters together at most', () => {
+    const { docs } = tab(), ids = ['a', 'b', 'c'].map((s) => docs.add(mine(s, `${s}.s`)).id);
+    for (const id of ids) for (let i = 0; i < 4; i++) docs.addVersion(id, 'run', `${i}`.repeat(100_000));
+    const size = () => [...local.entries].filter(([k]) => k.startsWith(VERSIONS)).reduce((n, [, v]) => n + v.length, 0);
+    expect(size()).toBeLessThanOrEqual(1_000_000);
+    expect(size()).toBeGreaterThan(800_000);
+    expect(docs.versions(ids[2])).toHaveLength(4);
+    expect((docs.versions(ids[0]).at(-1) as Version).source[0]).toBe('3');
+    for (let i = 0; i < 9; i++) docs.addVersion(ids[1], 'run', `${i}`.repeat(200_000)); // one large program
+    expect(docs.versions(ids[1]).map((v) => v.source[0])).toEqual(['7', '8']);
+    expect(docs.versions(ids[2])).toHaveLength(4);
+  });
+});
+
+describe('whatever happens in two browser tabs', () => {
+  /** Numbers that are the same in each run of the test. */
+  const numbers = (seed: number) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+
+  it('the last text of every document is in some document', () => {
+    for (let seed = 1; seed <= 150; seed++) {
+      local = new FakeStorage();
+      const next = numbers(seed * 7919), pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)];
+      const both = [tab(), tab()], alive = new Set<string>(), log: string[] = [];
+      let typed = 0;
+      for (let n = 0; n < 60; n++) {
+        const t = pick(both), { docs } = t, open = docs.layout.left.tabs, id = pick(open), { source, name } = docs.get(id)!;
+        const what = pick(['edit', 'edit', 'edit', 'edit', 'example', 'new', 'close', 'open', 'rename', 'breakpoint', 'remove', 'restore', 'reload', 'version', 'room', 'again']);
+        log.push(`${both.indexOf(t)} ${what} ${name}`);
+        switch (what) {
+          case 'edit': {
+            const text = `text ${++typed} ${'x'.repeat(next() * 200)}`;
+            docs.edit(id, text);
+            alive.delete(source); // this is the one that was changed
+            alive.add(text);
+            break;
+          }
+          case 'example': docs.openExample(pick(EXAMPLES).id); break;
+          case 'new': docs.openNew(); break;
+          case 'close': docs.close(id); break;
+          case 'open': { const d = pick(docs.list()); if (d) docs.show(d.id); break; }
+          case 'rename': docs.rename(id, pick(['a.s', 'b.s', 'c.s'])); break;
+          case 'breakpoint': docs.edit(id, source, [1 + Math.floor(next() * 9)]); break;
+          case 'remove': case 'restore': {
+            const removed = docs.remove(id);
+            if (!removed) break;
+            if (what === 'restore') docs.restore(removed); else alive.delete(source); // the text that was shown
+            break;
+          }
+          case 'reload': if (!docs.unsaved().length) t.reload(); break; // otherwise the page asks first
+          case 'version': docs.addVersion(id, 'run', source); break;
+          case 'room': local.room = pick([Infinity, Infinity, local.used + 300, local.used]); break;
+          case 'again': docs.saveUnsaved(); break;
+        }
+        const why = `seed ${seed}: ${log.join(', ')}`;
+        const there = storedDocs(), texts = new Set([...there, ...both.flatMap((b) => b.docs.list())].map((d) => d.source));
+        for (const text of alive) if (!texts.has(text)) expect.fail(`"${text.slice(0, 9)}" is lost. ${why}`);
+        const names = there.map((d) => d.name.toLowerCase());
+        if (new Set(names).size !== names.length) expect.fail(`Two documents have one name. ${why}`);
+        for (const b of both) {
+          const { tabs: ids, front: f } = b.docs.layout.left;
+          if (!ids.includes(f) || new Set(ids).size !== ids.length || ids.some((i) => !b.docs.get(i))) expect.fail(`The tabs are wrong. ${why}`);
+        }
+      }
+    }
+  });
+});
