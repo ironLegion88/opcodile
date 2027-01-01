@@ -231,6 +231,20 @@ test('a program that is opened on another page is in the editor afterwards, from
   await expect.poll(async () => (await kept(page))?.source).toMatch(/^## bubble_sort\.s/);
 });
 
+test('the line that is being typed stays in view when the errors show up', async ({ page }) => {
+  await open(page, '/?example=factorial');
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('    sysc');
+  const errors = page.getByRole('region', { name: 'Assembly errors' }), words = page.locator('.suggest-widget.visible');
+  await expect(errors).toBeVisible();
+  await expect(words).toBeVisible(); // it goes out of sight together with the line
+  await expect.poll(async () => {
+    const line = (await page.locator('.monaco-editor .cursor').first().boundingBox())!, list = (await errors.boundingBox())!;
+    return line.y + line.height <= list.y + 1;
+  }).toBe(true);
+});
+
 test('Enter ends the line while the editor offers words', async ({ page }) => {
   await open(page, '/?example=factorial');
   await page.locator('.monaco-editor .view-lines').click();
