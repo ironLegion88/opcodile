@@ -305,3 +305,19 @@ test('a program does not get the Undo of an earlier one when Code is left before
   await page.keyboard.press('Control+z');
   await expect(text).toContainText('# bubble_sort.s');
 });
+
+test('a link that was left does not come back with the Back button', async ({ page }) => {
+  await open(page, '/');
+  await write(page, 'mine.s', MINE);
+  await open(page, '/?example=factorial&step=6');
+  const chosen = programs(page).locator('option:checked');
+  await expect(chosen).toHaveText('factorial.s');
+  await page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name: 'Memory', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
+  await programs(page).selectOption({ label: 'mine.s' });
+  await page.goBack();
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('42');
+  await expect.poll(() => new URL(page.url()).search).toBe('');
+  await page.reload();
+  await expect(chosen).toHaveText('mine.s');
+});

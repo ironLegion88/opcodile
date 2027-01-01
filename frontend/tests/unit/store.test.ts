@@ -21,14 +21,17 @@ async function open({ draft, config, search = '', ready = true, session = new Fa
   if (config !== undefined) storage.setItem(CONFIG, JSON.stringify(config));
   const location = { pathname: '/', search };
   vi.stubGlobal('sessionStorage', session);
-  vi.stubGlobal('window', { location, history: { replaceState: (_: unknown, __: string, url: string) => { location.search = new URL(url, 'http://app').search; } } });
+  const back: (() => void)[] = [];
+  vi.stubGlobal('window', { location, addEventListener: (_: string, listener: () => void) => { back.push(listener); }, history: { replaceState: (_: unknown, __: string, url: string) => { location.search = new URL(url, 'http://app').search; } } });
   const { useStudio, ...rest } = await import('@/lib/store');
   const { EngineError } = await import('@/lib/engine');
   const app = () => useStudio.getState();
   app().init();
   if (ready) engine.status({ phase: 'ready', fresh: true });
   await settled();
-  return { ...rest, app, engine, EngineError, session, location };
+  /** The Back button of the browser, to an address of this page. */
+  const goBack = async (to: string) => { location.search = to; for (const listener of back) listener(); await new Promise((done) => setTimeout(done)); };
+  return { ...rest, app, engine, EngineError, session, location, goBack };
 }
 
 /** The app with this program in the editor. */
@@ -958,6 +961,27 @@ describe('when the simulator goes away', () => {
     expect(app()).toMatchObject({ sim: { steps: 1 }, loaded: { source: THREE }, notice: null });
   });
 
+  it('keeps the errors of the program in the editor, or finds them again', async () => {
+    const { app, engine, EngineError } = await openWith('bad'), broken = app().doc;
+    const stopped = () => new EngineError('stopped', 'Stopped');
+    app().newFile();
+    await settled();
+    const slow = later<AssembleResult>();
+    engine.assemble.mockReturnValueOnce(slow.promise);
+    app().setSource(THREE);
+    const other = app().assemble();
+    app().show(broken);
+    slow.reject(stopped());
+    await other;
+    expect(app().problems).toHaveLength(1);
+    engine.assemble.mockRejectedValueOnce(stopped()); // it is assembled once more, for Run
+    await app().run();
+    expect(app().problems).toEqual([]);
+    engine.status({ phase: 'ready', fresh: true });
+    await settled();
+    expect(app().problems).toHaveLength(1);
+  });
+
   it('does not assemble the text again that it was stopped on, until asked', async () => {
     const { app, engine, EngineError, isStuckOn } = await openWith('first');
     const stopped = Object.assign(new EngineError('stopped', 'Stopped'), { begun: true });
@@ -1001,6 +1025,16 @@ describe('links', () => {
       expect((await open({ session, search: location.search })).app().source, String(go)).toBe(source);
       storage.clear();
     }
+  });
+
+  it('stay away when the Back button leads to their address, but only once they were left', async () => {
+    const link = `?example=${example.id}&step=2`, { app, location, goBack } = await open({ search: link });
+    await goBack(link);
+    expect(location.search).toBe(link);
+    location.search = ''; // on another page
+    app().newFile();
+    await goBack(link);
+    expect(location.search).toBe('');
   });
 
   it('open an example at a step, on a tab', async () => {

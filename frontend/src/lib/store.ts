@@ -156,6 +156,8 @@ export const isStuckOn = (source: string) => stuckOn.has(source);
 export const setStuckOn = (source: string) => { stuckOn.add(source); };
 /** A deep link that the engine stopped in the middle of, and the program that it had opened. */
 let lostLink: { link: URLSearchParams; doc: DocId; source: string } | null = null;
+/** Whether the learner has gone on from the link that this page was opened with. */
+let linkLeft = false;
 /** The program that the simulator was last asked to load, until it has answered. */
 let loading: DocId | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
@@ -363,6 +365,7 @@ export const useStudio = create<Store>((set, get) => {
 
   /** The address of a link stands for its example only until the learner goes on to something else: opened again, it would hide that. */
   const leaveLink = () => {
+    linkLeft = true;
     const { pathname, search } = window.location, query = new URLSearchParams(search);
     if (!query.has('example')) return;
     for (const key of ['example', 'step', 'input', 'tab']) query.delete(key);
@@ -434,6 +437,8 @@ export const useStudio = create<Store>((set, get) => {
         },
       });
       const link = new URLSearchParams(window.location.search);
+      // Back leads to addresses from before that; once the router has read this one
+      window.addEventListener('popstate', () => { setTimeout(() => { if (linkLeft) leaveLink(); }); });
       if (link.get('example')) void get().openLink(link);
       else void bring();
     },
@@ -523,8 +528,8 @@ export const useStudio = create<Store>((set, get) => {
           return r.errors.length ? null : r;
         }
       } catch (e) {
-        // Problems of an older text say nothing about this one
-        if (!unreachable(e)) set({ problems: [] });
+        // Problems of an older text say nothing about this one, which is assembled when the simulator is back
+        if (!unreachable(e) && get().source === source) { set({ problems: [] }); answeredFor = null; }
         if (e instanceof EngineError && e.begun) stuckOn.add(source);
         report(e);
         return null;
