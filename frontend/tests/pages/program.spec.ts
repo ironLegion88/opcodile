@@ -57,6 +57,68 @@ test('Convert gives the targets of branches in the listing a label', async ({ pa
   ]);
 });
 
+test('the editor is as it was left after a visit to another page', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await open(page, '/?example=factorial');
+  const text = page.locator('.monaco-editor .view-lines'), input = page.locator('.monaco-editor textarea').first();
+  const source = () => page.evaluate(() => JSON.parse(localStorage.getItem('mips-studio.source.v1')!).source as string);
+  const visit = async () => {
+    await page.getByRole('navigation').getByRole('link', { name: 'Datapath', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Five-stage pipeline' })).toBeVisible();
+    await expect(text).toHaveCount(0);
+    await page.getByRole('navigation').getByRole('link', { name: 'Code', exact: true }).click();
+    await expect(text).toBeVisible();
+  };
+  await text.click();
+  await page.keyboard.press('Control+End');
+  await expect(text).not.toContainText('# factorial.s');
+  await visit();
+  await expect(text).toContainText('jr');
+  await expect(text).not.toContainText('# factorial.s'); // also with the next instruction further up
+  await expect(page.locator('.monaco-editor .pc-line')).toHaveCount(0);
+  await page.keyboard.press('F10');
+  await expect(page.locator('.monaco-editor .pc-line')).toBeVisible(); // a step shows it
+  await input.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('# one');
+  await expect(text).toContainText('# one');
+  await expect(text).not.toContainText('# factorial.s');
+  await visit();
+  await expect(text).toContainText('# one'); // scrolled to the same place
+  await expect(text).not.toContainText('# factorial.s');
+  await expect(page.locator('.monaco-editor .bp-glyph')).toHaveCount(1);
+  await input.focus();
+  await page.keyboard.type(' two'); // where the cursor was
+  await expect.poll(source).toMatch(/# one two$/);
+  await visit();
+  await input.focus();
+  await expect(async () => {
+    await page.keyboard.press('Control+z');
+    expect(await source()).not.toContain('# one');
+  }).toPass();
+  expect(await source()).toContain('# factorial.s');
+});
+
+test('a program that is opened on another page is in the editor afterwards, from its start', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await open(page, '/?example=factorial');
+  const text = page.locator('.monaco-editor .view-lines');
+  await text.click();
+  await page.keyboard.press('Control+End');
+  await expect(text).not.toContainText('# factorial.s');
+  await page.getByRole('navigation').getByRole('link', { name: 'Memory', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
+  await page.getByLabel('Open an example program').selectOption('bubble');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Loaded/);
+  await page.getByRole('navigation').getByRole('link', { name: 'Code', exact: true }).click();
+  await expect(text).toContainText('# bubble_sort.s');
+  await page.locator('.monaco-editor textarea').first().focus();
+  await page.keyboard.press('Control+z'); // there is nothing to undo in it
+  await expect(text).toContainText('# bubble_sort.s');
+  await page.keyboard.type('#'); // at the start
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mips-studio.source.v1')!).source)).toMatch(/^## bubble_sort\.s/);
+});
+
 test('Enter ends the line while the editor offers words', async ({ page }) => {
   await open(page, '/?example=factorial');
   await page.locator('.monaco-editor .view-lines').click();
