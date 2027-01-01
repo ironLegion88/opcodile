@@ -1,29 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isaOf } from '@/isa';
-import { openDocuments, type Documents, type Version } from '@/lib/documents';
+import { openDocuments, visible, type Documents, type Version } from '@/lib/documents';
+import { FakeStorage } from './fake-storage';
 
 const { examples: EXAMPLES, newFile: EMPTY } = isaOf();
 const DOC = 'opcodile.doc.v1.', VERSIONS = 'opcodile.versions.v1.', LAYOUT = 'opcodile.layout.v1', IMPORTED = 'opcodile.imported.v1';
 const DRAFT = 'mips-studio.source.v1', REPLACED = 'mips-studio.replaced.v1';
-
-/** A browser's storage that can be full or forbidden. */
-class FakeStorage implements Storage {
-  entries = new Map<string, string>();
-  room = Infinity;
-  refuses = false;
-  get length() { return this.entries.size; }
-  get used() { return [...this.entries].reduce((n, [k, v]) => n + k.length + v.length, 0); }
-  key(i: number) { return [...this.entries.keys()][i] ?? null; }
-  getItem(k: string) { return this.entries.get(k) ?? null; }
-  removeItem(k: string) { this.entries.delete(k); }
-  clear() { this.entries.clear(); }
-  setItem(k: string, v: string) {
-    if (this.refuses) throw new DOMException('no', 'SecurityError');
-    const before = this.entries.get(k);
-    if (this.used - (before === undefined ? 0 : k.length + before.length) + k.length + v.length > this.room) throw new DOMException('full', 'QuotaExceededError');
-    this.entries.set(k, v);
-  }
-}
 
 let local: FakeStorage;
 beforeEach(() => { local = new FakeStorage(); });
@@ -561,5 +543,35 @@ describe('whatever happens in two browser tabs', () => {
         }
       }
     }
+  });
+});
+
+describe('what the page shows', () => {
+  const layout = (left: string, right: string | null, active: 'left' | 'right') => ({ left: { tabs: [left], front: left }, right: { tabs: right ? [right] : [], front: right }, active, unchanged: [] });
+
+  it('is both sides in a wide window and the active program in a narrow one', () => {
+    expect(visible(layout('a', 'b', 'right'), true)).toEqual({ shown: ['a', 'b'], active: 'b' });
+    expect(visible(layout('a', 'b', 'right'), false)).toEqual({ shown: ['b'], active: 'b' });
+    expect(visible(layout('a', 'b', 'left'), false)).toEqual({ shown: ['a'], active: 'a' });
+    expect(visible(layout('a', 'a', 'right'), true)).toEqual({ shown: ['a'], active: 'a' });
+    expect(visible(layout('a', null, 'right'), true)).toEqual({ shown: ['a'], active: 'a' });
+  });
+
+  it('moves the right side to the left if the programs there were deleted in another browser tab', () => {
+    const { docs } = tab(), { id: left } = docs.add(mine('left')), { id: right } = docs.add(mine('right', 'right.s'));
+    for (const front of [right, null]) {
+      const t = tab();
+      t.session.setItem(LAYOUT, JSON.stringify({ left: { tabs: ['gone'], front: 'gone' }, right: { tabs: [right], front }, active: 'left', unchanged: [] }));
+      expect(t.reload().layout).toMatchObject({ left: { tabs: [right], front: right }, right: { tabs: [], front: null }, active: 'left' });
+    }
+    expect(docs.get(left)?.source).toBe('left');
+  });
+
+  it('does not hold on to a program that is only listed', () => {
+    const one = tab(), { id } = one.docs.add(mine()), two = tab();
+    expect(two.docs.open().map((d) => d.name)).toContain('mine.s');
+    one.docs.edit(id, 'newer');
+    expect(two.docs.get(id)?.source).toBe('newer');
+    expect(two.docs.edit(id, 'mine')).toEqual({ id, saved: 'saved' });
   });
 });

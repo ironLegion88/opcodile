@@ -50,6 +50,12 @@ export interface Layout {
   unchanged: Unchanged[];
 }
 
+/** The programs that the page shows, and the one of them that Run, Step and Reset act on. In a narrow window that is the only one. */
+export function visible({ left, right, active }: Layout, wide: boolean): { shown: DocId[]; active: DocId } {
+  const front = active === 'right' && right.front !== null ? right.front : left.front;
+  return { shown: wide && right.front !== null ? [...new Set([left.front, right.front])] : [front], active: front };
+}
+
 /** An earlier text: as it was opened, as it was run, or as it was before something else took its place. */
 export interface Version { at: number; why: 'opened' | 'run' | 'replaced'; source: string }
 
@@ -303,21 +309,25 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
       const front = tabs.find((t) => t === side.front) ?? null;
       return { ...side, tabs: tabs.map((id) => ids.get(id) ?? id), front: front && (ids.get(front) ?? front) };
     };
-    const left = sideOf(l.left), right = sideOf(l.right), front = left.front ?? left.tabs.at(0);
-    if (!front) return null;
-    return { ...l, left: { ...left, front }, right, active: l.active === 'right' && right.front ? 'right' : 'left', unchanged: unchanged.map((u) => ({ ...u, id: ids.get(u.id)! })) };
+    const left = sideOf(l.left), right = sideOf(l.right), front = left.front ?? left.tabs.at(0), other = right.front ?? right.tabs.at(0);
+    const open = unchanged.map((u) => ({ ...u, id: ids.get(u.id)! }));
+    if (front) return { ...l, left: { ...left, front }, right, active: l.active === 'right' && right.front ? 'right' : 'left', unchanged: open };
+    // All programs of the left side were deleted in another browser tab
+    return other ? { ...l, left: { ...left, tabs: right.tabs, front: other }, right: { ...right, tabs: [], front: null }, active: 'left', unchanged: open } : null;
   };
 
   // ---- Documents
 
-  const find = (id: DocId): Held | null => {
+  const look = (id: DocId): Held | null => {
     const here = held.get(id);
     if (here) return here;
     const unchanged = unchangedOf(id), doc = unchanged ? { ...unchanged, source: siteText(unchanged)!, rev: '', changed: 0 } : readable(id);
-    if (!doc) return null;
-    const found: Held = { doc, base: unchanged ? null : doc.rev, unsaved: null };
+    return doc && { doc, base: unchanged ? null : doc.rev, unsaved: null };
+  };
+  const find = (id: DocId): Held | null => {
+    const found = look(id);
     // From now on this is the text that the tab shows, whatever becomes of the stored one
-    if (!unchanged && openIds().includes(id)) held.set(id, found);
+    if (found && !unchangedOf(id) && openIds().includes(id)) held.set(id, found);
     return found;
   };
 
@@ -452,6 +462,8 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     get,
     /** Whether a program is an example or an empty one as it came. */
     isUnchanged: (id: DocId) => !!unchangedOf(id),
+    /** The programs that are open, in their order. One that is not shown yet can still change in another browser tab. */
+    open: (): Doc[] => [...new Set(openIds())].flatMap((id) => look(id)?.doc ?? []),
     /** All documents, the last changed first, also those that could not be stored. */
     list: (): Doc[] => {
       const here = unsaved().map((h) => h.doc);
