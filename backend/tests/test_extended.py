@@ -510,6 +510,22 @@ def test_exception_sets_cp0_registers_and_exl():
     assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0x0000ff11 and state["cp0"]["count"] == 2
 
 
+@pytest.mark.parametrize("before, instruction, expected", [
+    (0x0300, "lw $t1, 1($zero)", 0x0010),
+    (0x8300, "break", 0x8024),
+])
+def test_exception_clears_software_interrupts_only(before, instruction, expected):
+    sim = build(f"""
+        li $t0, {before:#x}
+        mtc0 $t0, $13
+        {instruction}
+    """)
+    state = sim.run()
+    assert state["state"] == "error"
+    assert state["cp0"]["cause"] == expected
+    assert sim.step_backward()["cp0"]["cause"] == before
+
+
 def test_mul_special2_assemble_execute_disassemble():
     assert assemble_hex("mul $t2, $t0, $t1") == ["0x71095002"]
     assert MipsDisassembler().disassemble(["0x71095002"])["assembly_code"] == "mul $t2, $t0, $t1"

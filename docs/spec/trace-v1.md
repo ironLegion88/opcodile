@@ -189,7 +189,7 @@ Each row names programs in [`conformance/mips32/programs/`](../../conformance/mi
 
 | Case | Behaviour | Shown by |
 |---|---|---|
-| Taking an exception | sets Cause.ExcCode, EPC to the instruction's own address and Status.EXL, and BadVAddr for an address error. Execution goes on at `0x80000180` if an instruction is loaded there; otherwise the machine stops, with the PC on the instruction | `exceptions_handled`, `error_break` |
+| Taking an exception | clears the software interrupt bits (8 and 9) in Cause, sets Cause.ExcCode, EPC to the instruction's own address and Status.EXL, and BadVAddr for an address error. Execution goes on at `0x80000180` if an instruction is loaded there; otherwise the machine stops, with the PC on the instruction | `exceptions_handled`, `error_break` |
 | An exception while Status.EXL is set | handled the same way, so EPC is overwritten | `nested_exception` |
 | `eret` | clears Status.EXL and jumps to EPC, whether or not EXL was set | `coprocessor0` |
 | Registers that exist | BadVAddr 8, Count 9, Compare 11, Status 12, Cause 13, EPC 14, with every bit writable. Others read 0 and ignore writes | `coprocessor0` |

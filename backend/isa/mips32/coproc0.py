@@ -68,13 +68,9 @@ class MipsCoproc0:
             self.registers[self.BADVADDR] = bad_vaddr & 0xFFFFFFFF
             self.written.add(self.BADVADDR)
 
-        # Update Cause register (ExcCode is in bits 2-6)
-        current_cause = self.registers[self.CAUSE]
-        # Clear bits 2-6
-        current_cause &= 0xFFFFFF83
-        # Set new ExcCode
-        current_cause |= ((exc_code & 0x1F) << 2)
-        self.registers[self.CAUSE] = current_cause
+        # MARS clears pending software interrupts (bits 8 and 9) when replacing ExcCode.
+        cause = self.registers[self.CAUSE] & ~((0x1F << 2) | (0x3 << 8))
+        self.registers[self.CAUSE] = cause | ((exc_code & 0x1F) << 2)
 
         # Enter exception level
         self.registers[self.STATUS] |= self.STATUS_EXL
