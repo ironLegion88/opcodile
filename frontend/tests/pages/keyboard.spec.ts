@@ -127,14 +127,14 @@ test('a choice is one stop, and the arrow keys change it', async ({ page }) => {
   await open(page, `/${FACTORIAL}`);
   const row = page.getByRole('row').filter({ hasText: '$sp' });
   await expect(row).toContainText('0x7FFFEF');
-  await page.getByRole('tabpanel').focus();
+  await page.getByRole('tabpanel', { name: 'Registers' }).focus();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('radio', { name: 'Hex' })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('radio', { name: 'Signed', exact: true })).toBeChecked();
   await expect(row).toContainText('21474');
   await page.keyboard.press('Shift+Tab');
-  await expect(page.getByRole('tabpanel')).toBeFocused();
+  await expect(page.getByRole('tabpanel', { name: 'Registers' })).toBeFocused();
 
   await open(page, `/memory${FACTORIAL}`);
   const caches = page.getByRole('radiogroup', { name: 'Cache' });
