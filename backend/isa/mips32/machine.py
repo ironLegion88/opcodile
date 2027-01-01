@@ -993,6 +993,7 @@ class MipsSimulator(MachineBase):
         state_data["config"] = copy.deepcopy(self.config)
         if self.config_pending: # The timing above is still that of the configuration before
             state_data["config_pending"] = True
+            state_data["counted_with"] = timing_view["config"]
         if self.random.seed_used: # The program drew numbers without a seed of its own
             state_data["random_seed"] = self.random.seed
         # Add termination reason only if finished

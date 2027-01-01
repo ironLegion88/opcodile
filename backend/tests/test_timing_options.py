@@ -327,6 +327,9 @@ def test_a_run_that_cannot_be_timed_again_says_that_its_options_are_pending(monk
     assert sim.apply_config({"ex_cycles": {"divide": 9}})["pending"]
     state = sim.get_state()
     assert state["config_pending"] is True and state["config"]["ex_cycles"]["divide"] == 9
+    assert state["counted_with"]["ex_cycles"]["divide"] == 2
+    sim.apply_config({"ex_cycles": {"divide": 5}})      # still counted with the first
+    assert sim.get_state()["counted_with"] == state["counted_with"]
     assert sim.timing.view() == before
     sim.reset()
-    assert "config_pending" not in sim.get_state()
+    assert not {"config_pending", "counted_with"} & set(sim.get_state())
