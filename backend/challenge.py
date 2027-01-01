@@ -267,6 +267,8 @@ class _Run:
         self.stored = {}        # address of a byte -> line that wrote it last
         self.lines = deque(maxlen=LOOP)
         self.output, self.count = [], 0
+        self.waiting = []       # the addresses that calls return to, the latest last
+        self.called = None      # the line of the call that wrote the link register last, or None if something else did
 
 
 class Program:
@@ -279,6 +281,7 @@ class Program:
         self._words = [w["hex"] for w in self.built["machine_code"]]
         environment = self.isa.environment
         self._start = environment["start"]
+        self._return = int(self.isa.assembler().assemble(challenge.calls["return"])["machine_code"][0]["hex"], 16)
         # Where a routine returns to: the last word where instructions can be, and no program is that long
         text = next(s for s in environment["segments"] if "fetch" in s["access"] and s["first"] <= self._start["text"] <= s["last"])
         self.back = text["last"] & ~3
@@ -359,6 +362,7 @@ class Program:
         machine.seed, machine.clock = SEED, Clock(TIME)
         machine.load_program(self._words, image.hex(), entry_point=entry, registers=registers)
         run.registers = self._registers(machine)
+        run.waiting = [self.back] if challenge.routine else []
         return run
 
     def _own_label(self, name, size, own):
@@ -426,6 +430,7 @@ class Program:
                 raise self._endless(run)
             for register, _ in record.gpr:
                 run.wrote[register] = line
+            self._follow_calls(record, line, run)
             self._watch(record, line, run)
             out = (record.env or {}).get("out")
             if out:
@@ -434,6 +439,25 @@ class Program:
                 if printed > OUTPUT_LIMIT:
                     raise _Failed(f"It has printed more than {OUTPUT_LIMIT:,} characters, the last ones on line {line}.", line)
         self._ended(machine, run)
+
+    def _follow_calls(self, record, line, run):
+        """Finds a return that goes back behind an earlier call, because nothing kept the address that the call replaced."""
+        link = self.challenge.calls["link"]
+        if any(register == link for register, _ in record.gpr):
+            jumps = record.next_pc != record.pc + 4
+            run.called = line if jumps else None
+            if jumps:
+                run.waiting.append(record.pc + 4)
+        elif record.insn == self._return:
+            name, returning = self._name(link), f"`{self.challenge.calls['return']}`"
+            if run.waiting and run.waiting[-1] == record.next_pc:
+                run.waiting.pop()
+            elif run.called and run.waiting:
+                raise _Failed(f"Line {line} does not return to the caller, because the call on line {run.called} changed {name}. "
+                              f"Save {name} before a call, and load it again before {returning}.", line)
+            elif run.called:
+                raise _Failed(f"No call is waiting for the {returning} on line {line}: the program has run on into a routine, or "
+                              "returns itself. End it with the exit system call before that.", line)
 
     def _watch(self, record, line, run):
         """Looks at the memory that an instruction used."""

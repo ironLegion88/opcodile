@@ -219,6 +219,32 @@ def test_the_stack_of_the_caller():
     assert call("f: lw $t0, 0($sp)\nli $v0, 1\njr $ra", returns=1)[0] == "passed"
 
 
+def test_a_return_address_that_a_call_replaced():
+    leaf = "g: move $v0, $a0\n jr $ra\n"
+    lost = "`$ra` before a call, and load it again before `jr $ra`."
+    test = {"args": [3], "returns": 3}
+    assert call("f: jal g\n jr $ra\n" + leaf, **test) == (
+        "failed", f"Line 2 does not return to the caller, because the call on line 1 changed `$ra`. Save {lost}", 2)
+    saved = "f: addiu $sp, $sp, -4\n sw $ra, 0($sp)\n jal g\n jal g\n lw $ra, 0($sp)\n addiu $sp, $sp, 4\n jr $ra\n"
+    assert call(saved + leaf, **test)[0] == "passed"
+    # Recursion, with the address saved and without; the last call returns to the right place in both
+    down = " blez $a0, done\n addiu $a0, $a0, -1\n jal f\n"
+    keep = "f: addiu $sp, $sp, -4\n sw $ra, 0($sp)\n" + down + "done: lw $ra, 0($sp)\n addiu $sp, $sp, 4\n li $v0, 3\n jr $ra\n"
+    assert call(keep, **test)[0] == "passed"
+    assert lost in call("f:" + down + "done: li $v0, 3\n jr $ra\n", **test)[1]
+    # A call in two instructions, and the address kept in another register
+    assert call("f: move $t9, $ra\n la $ra, back\n j g\nback: move $ra, $t9\n jr $ra\n" + leaf, **test)[0] == "passed"
+    # In a program too, whose own routine loses it
+    program = task({"registers": {"$a0": 3}, "registers_after": {"$s0": 3}})
+    assert lost in said(program, "jal f\n b done\nf: jal g\n jr $ra\n" + leaf + "done:")[1]
+    # The program itself has nothing to save
+    for source, line in (("jal g\n jr $ra\n" + leaf, 2), ("jal g\n move $s0, $v0\n" + leaf, 4)):
+        status, message, at = said(program, source)
+        assert (status, at) == ("failed", line) and message.startswith(f"No call is waiting for the `jr $ra` on line {line}: the program has run on")
+    assert said(program, "jal g\n move $s0, $v0\n li $v0, 10\n syscall\n" + leaf)[0] == "passed"
+    assert said(program, "la $ra, back\n j g\nback: move $s0, $v0\n b done\n" + leaf + "done:")[0] == "passed"
+
+
 def test_registers_that_are_not_given_back():
     assert call("f: li $s0, 4\nli $v0, 1\njr $ra", returns=1) == ("failed", "`$s0` was not given back as it was. Line 1 changed it last.", 1)
     assert call("f: addiu $sp, $sp, -4\nli $v0, 1\njr $ra", returns=1)[1].startswith("`$sp` was not given back")
@@ -228,8 +254,6 @@ def test_registers_that_are_not_given_back():
 def test_routines_that_do_not_return():
     assert call("f: li $v0, 10\nsyscall", returns=1) == ("failed", "The program ended (system call 10, line 2) instead of returning.", 2)
     assert call("f: li $v0, 1", returns=1) == ("failed", "It ran past its last instruction: is there a `jr $ra`?", 1)
-    lost = call("f: jal g\njr $ra\ng: li $v0, 1\njr $ra", returns=1)
-    assert lost[0] == "failed" and lost[1].startswith("Still running after 20,000 instructions")
     assert said(Challenge(SUM), SUM_LOOP + "jr $ra") == (
         "failed", "A program has nothing to return to with `jr $ra`: end it with the exit system call or after its last line.", 10)
 
