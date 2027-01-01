@@ -5,5 +5,6 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   oxc: { jsx: { runtime: 'automatic' } }, // tsconfig.json leaves JSX to Next.js
-  test: { include: ['tests/unit/**/*.test.ts'], unstubGlobals: true, restoreMocks: true },
+  // Monaco's files say import but are not marked as modules, so Node alone would not load them
+  test: { server: { deps: { inline: [/monaco-editor/] } }, include: ['tests/unit/**/*.test.ts'], unstubGlobals: true, restoreMocks: true },
 });

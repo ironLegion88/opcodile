@@ -4,13 +4,20 @@ import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react'
 
 // Served from /public/monaco (copied from node_modules by scripts/copy-monaco.mjs), never a CDN.
 loader.config({ paths: { vs: `${process.env.NEXT_PUBLIC_BASE_PATH}/monaco/vs` } });
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { mnemonicOf, referenceOf } from '@/isa/derive';
 import type { IsaModule } from '@/isa/types';
+import { programModel, type ProgramModel } from '@/lib/models';
 import { useIsa, useStudio, isLive, lineForAddress, shownProgram } from '@/lib/store';
 
 type Ed = Parameters<OnMount>[0];
 const languagesReady = new Set<string>();
+/** The model of the program. It stays when the page is left, and with it what Undo can take back. */
+let program: ProgramModel | null = null;
+/** The store's `opened` when the page was left: a program that was opened since has a model of its own. */
+let leftAt = 0;
+/** The line of the next instruction that the editor has scrolled to. It does so once, and then leaves the learner where they go. */
+let revealed: number | null = null;
 
 function cssVar(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -104,7 +111,6 @@ export default function CodeEditor() {
   const edRef = useRef<Ed | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
   const decoRef = useRef<string[]>([]);
-  const marksRef = useRef<string[]>([]); // those of the breakpoints
   // The editor loads after the first render; what is drawn in it has to wait, and then be drawn once
   const [mounted, setMounted] = useState(false);
 
@@ -113,6 +119,15 @@ export default function CodeEditor() {
   const onMount: OnMount = (editor, monaco) => {
     edRef.current = editor;
     monacoRef.current = monaco;
+    const unused = editor.getModel(), now = useStudio.getState(); // the wrapper always makes an empty model
+    if (program && leftAt !== now.opened) {
+      program.model.dispose();
+      program = revealed = null;
+    }
+    program ??= programModel(monaco, isa.language.id, now.source, now.breakpoints, (text, lines) => useStudio.getState().setSource(text, lines));
+    program.update(now.source, now.breakpoints); // what has happened on other pages
+    program.show(editor);
+    unused?.dispose();
     editor.onMouseDown((e) => {
       const t = e.target.type;
       if ((t === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || t === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS) && e.target.position) {
@@ -139,27 +154,28 @@ export default function CodeEditor() {
     m.editor.setTheme('plate');
   }, [theme]);
 
-  // An edit moves the breakpoints with their lines, as it moves their marks
-  const onChange = (text = '') => {
-    const lines = marksRef.current.flatMap((id) => edRef.current?.getModel()?.getDecorationRange(id)?.startLineNumber ?? []);
-    useStudio.getState().setSource(text, [...new Set(lines)].sort((a, b) => a - b));
-  };
+  // Before the wrapper's own cleanup, which takes the editor away
+  useLayoutEffect(() => () => {
+    if (edRef.current) program?.leave(edRef.current);
+    leftAt = useStudio.getState().opened;
+  }, []);
 
-  // breakpoints + PC decorations
+  // What another program or a click in the margin changed. Typing has changed the model already
+  useEffect(() => {
+    const now = useStudio.getState(); // not older than what was typed since
+    if (mounted) program?.update(now.source, now.breakpoints);
+  }, [source, breakpoints, mounted]);
+
+  // The next instruction. The breakpoints are in the model
   useEffect(() => {
     const ed = edRef.current, m = monacoRef.current;
     if (!ed || !m) return;
-    const decos = breakpoints.map((l) => ({
-      range: new m.Range(l, 1, l, 1),
-      options: { glyphMarginClassName: l === pcLine ? 'bp-glyph pc-glyph' : 'bp-glyph', glyphMarginHoverMessage: { value: 'Breakpoint · click to remove' }, stickiness: 1 },
-    }));
-    if (pcLine) {
-      decos.push({ range: new m.Range(pcLine, 1, pcLine, 1), options: { isWholeLine: true, className: 'pc-line', glyphMarginClassName: breakpoints.includes(pcLine) ? 'bp-glyph pc-glyph' : 'pc-glyph', glyphMarginHoverMessage: { value: 'Next instruction (PC)' }, stickiness: 1 } as never });
-      decos.push({ range: new m.Range(pcLine, 1, pcLine, 1000), options: { inlineClassName: 'pc-text', stickiness: 1 } as never });
-      ed.revealLineInCenterIfOutsideViewport(pcLine);
-    }
-    decoRef.current = ed.deltaDecorations(decoRef.current, decos);
-    marksRef.current = decoRef.current.slice(0, breakpoints.length);
+    decoRef.current = ed.deltaDecorations(decoRef.current, pcLine ? [
+      { range: new m.Range(pcLine, 1, pcLine, 1), options: { isWholeLine: true, className: 'pc-line', glyphMarginClassName: 'pc-glyph', glyphMarginHoverMessage: { value: 'Next instruction (PC)' }, stickiness: 1 } },
+      { range: new m.Range(pcLine, 1, pcLine, 1000), options: { inlineClassName: 'pc-text', stickiness: 1 } },
+    ] : []);
+    if (pcLine && pcLine !== revealed) ed.revealLineInCenterIfOutsideViewport(pcLine);
+    revealed = pcLine;
   }, [breakpoints, pcLine, mounted]);
 
   // assembler errors as squiggles
@@ -175,10 +191,10 @@ export default function CodeEditor() {
 
   return (
     <Editor
-      language={isa.language.id}
       theme="plate"
-      value={source}
-      onChange={onChange}
+      // The model is ours, with its text and its view: the wrapper must not fill, remember or dispose of it
+      keepCurrentModel
+      saveViewState={false}
       beforeMount={(m) => { setupLanguage(m, isa); defineThemes(m); }}
       onMount={onMount}
       loading={<div className="h-full grid place-items-center text-ink-3 text-[13px]">Opening the editor…</div>}
