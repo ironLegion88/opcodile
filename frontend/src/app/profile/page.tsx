@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import PipelineSettings from '@/components/figure/PipelineSettings';
 import Page from '@/components/shell/Page';
+import OtherRun from '@/components/ui/OtherRun';
 import Sideways from '@/components/ui/Sideways';
 import { lineForAddress, useStudio } from '@/lib/store';
 import { hex } from '@/lib/format';
@@ -51,6 +52,7 @@ export default function ProfilePage() {
           <div className="flex flex-col gap-1 mr-auto">
             <h1 className="m-0 text-[24px] font-bold tracking-[-0.01em]">Run profile</h1>
             <p className="m-0 text-[14px] text-ink-2 max-w-[68ch]">{st.instructions} instructions in {st.cycles} cycles on the five-stage pipeline{sim?.state === 'running' ? ', still running' : ''}. Change a setting, run again and compare.</p>
+            <OtherRun />
           </div>
           <PipelineSettings />
         </header>

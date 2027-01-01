@@ -14,8 +14,8 @@ type Ed = Parameters<OnMount>[0];
 const languagesReady = new Set<string>();
 /** The model of the program. It stays when the page is left, and with it what Undo can take back. */
 let program: ProgramModel | null = null;
-/** The store's `opened` when the page was left: a program that was opened since has a model of its own. */
-let leftAt = 0;
+/** The store's `doc` when the page was left: a program that was opened since has a model of its own. */
+let leftAt: string | null = null;
 /** The line of the next instruction that the editor has scrolled to. It does so once, and then leaves the learner where they go. */
 let revealed: number | null = null;
 
@@ -120,7 +120,7 @@ export default function CodeEditor() {
     edRef.current = editor;
     monacoRef.current = monaco;
     const unused = editor.getModel(), now = useStudio.getState(); // the wrapper always makes an empty model
-    if (program && leftAt !== now.opened) {
+    if (program && leftAt !== now.doc) {
       program.model.dispose();
       program = revealed = null;
     }
@@ -156,8 +156,9 @@ export default function CodeEditor() {
 
   // Before the wrapper's own cleanup, which takes the editor away
   useLayoutEffect(() => () => {
-    if (edRef.current) program?.leave(edRef.current);
-    leftAt = useStudio.getState().opened;
+    if (!edRef.current) return; // left before the editor was there, so the model is still that of an earlier visit
+    program?.leave(edRef.current);
+    leftAt = useStudio.getState().doc;
   }, []);
 
   // What another program or a click in the margin changed. Typing has changed the model already

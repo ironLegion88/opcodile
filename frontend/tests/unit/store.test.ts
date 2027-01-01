@@ -917,3 +917,262 @@ describe('what the last step changed', () => {
     expect(changedRegisters(null, null).size).toBe(0);
   });
 });
+
+describe('another program in the editor than in the machine', () => {
+  const LINK = new URLSearchParams(`example=${EXAMPLES[2].id}&step=3`);
+  type App = Awaited<ReturnType<typeof openWith>>;
+  const commands: Record<string, (a: ReturnType<App['app']>) => Promise<void>> = {
+    run: (a) => a.run(), step: (a) => a.step(), stepBack: (a) => a.stepBack(), autoStep: (a) => a.autoStep(),
+    reset: (a) => a.reset(), pause: (a) => a.pause(), input: (a) => a.provideInput('1'), link: (a) => a.openLink(LINK),
+  };
+  const starts: Record<string, (t: App) => Promise<void>> = {
+    new: async () => {},
+    paused: async ({ app }) => { await app().step(); },
+    running: async ({ app }) => { await app().run(); },
+    waiting: async ({ app, engine }) => { await app().step(); engine.report({ state: 'input_wait' }); },
+    finished: async ({ app, engine }) => { await app().step(); engine.report({ state: 'finished' }); },
+    edited: async ({ app }) => { await app().step(); app().setSource(`${THREE} #`); },
+    away: async ({ app }) => { await app().step(); app().newFile(); app().setSource('mine\nown'); await settled(); },
+  };
+  const changes: Record<string, (a: ReturnType<App['app']>) => void> = {
+    edit: (a) => a.setSource('other\ntext'), new: (a) => a.newFile(), example: (a) => a.openExample(EXAMPLES[1].id), link: (a) => void a.openLink(LINK),
+  };
+
+  /** Answers one request after the other, as the simulator does, and calls `then` when an answer is on its way. */
+  const inTurn = (engine: FakeEngine, asked: (name: string) => void, then: () => void) => {
+    let queue: Promise<unknown> = Promise.resolve();
+    for (const name of ['assemble', 'load', 'step', 'stepBack', 'run', 'pause', 'reset', 'input', 'setBreakpoints'] as const) {
+      const real = engine[name].getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+      (engine[name] as ReturnType<typeof vi.fn>).mockImplementation((...args: unknown[]) => {
+        asked(name);
+        const answer = queue.then(() => real(...args)).then((r) => { then(); return r; });
+        queue = answer.catch(() => {});
+        return answer;
+      });
+    }
+  };
+
+  for (const command of Object.keys(commands)) for (const start of Object.keys(starts)) it(`is never what ${command} moves (${start})`, async () => {
+    for (const change of Object.keys(changes)) for (let at = 1, reached = true; reached; at++) {
+      storage.clear();
+      vi.useFakeTimers(); // before the first edit, whose timer would otherwise go off in another test
+      const t = await openWith(THREE), { app, engine, isLive } = t;
+      await starts[start](t);
+      await settled();
+      const which = `${change} at answer ${at}`;
+      let answers = 0;
+      const wrong: string[] = []; // not thrown where the store would catch it
+      inTurn(engine, (name) => {
+        if (['run', 'step', 'stepBack', 'input'].includes(name) && !isLive(app())) wrong.push(name);
+      }, () => { if (++answers === at) changes[change](app()); });
+      const done = commands[command](app());
+      await vi.advanceTimersByTimeAsync(6000);
+      reached = answers >= at;
+      if (!reached && app().stepping) void app().pause(); // it waits for input
+      await vi.advanceTimersByTimeAsync(200);
+      await done;
+      expect(wrong, which).toEqual([]);
+      const { loaded } = app();
+      if (loaded) expect(loaded.result, which).toEqual(await new FakeEngine().assemble(loaded.source));
+      expect(app(), which).toMatchObject({ busy: false });
+      if (reached) {
+        // An edit before the program is loaded counts for what is loaded
+        expect(!isLive(app()) && (app().stepping || app().sim?.state === 'running'), which).toBe(false);
+        if (app().stepping) void app().pause();
+        await vi.advanceTimersByTimeAsync(200);
+        // Nothing is left behind that keeps the program in the editor from running
+        const shown = app().source;
+        void app().run();
+        await vi.advanceTimersByTimeAsync(100);
+        if (shown.trim()) expect(app(), which).toMatchObject({ loaded: { source: shown }, sim: { state: 'running' } });
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  const info = (text: string) => ({ notice: { kind: 'info', text } });
+
+  it('keeps its run until this program is run, and is then named as given up', async () => {
+    const { app, engine, otherRun } = await openWith(THREE);
+    await app().step();
+    engine.report({ output: 'one' });
+    engine.load.mockClear();
+    app().openExample(EXAMPLES[1].id);
+    await settled();
+    expect(engine.load).not.toHaveBeenCalled();
+    expect(otherRun(app())).toBe('The machine still holds test.s, paused at step 1.');
+    expect(app().sim).toMatchObject({ output: 'one' });
+    await app().step();
+    expect(app()).toMatchObject({ loaded: { name: EXAMPLES[1].file }, ...info(`The machine now holds ${EXAMPLES[1].file}. test.s was paused at step 1.`) });
+    expect(otherRun(app())).toBeNull();
+    await app().step();
+    expect(app().notice).toBeNull();
+  });
+
+  it('is named with where it has come to, unless its run has not begun', async () => {
+    const { app, engine, otherRun } = await openWith(THREE);
+    await app().reset();
+    app().newFile();
+    expect(otherRun(app())).toBeNull();
+    for (const [state, text] of [['input_wait', 'waiting for input at step 2'], ['finished', 'which has finished'], ['error', 'which stopped with an error']] as const) {
+      engine.report({ state, steps: 2 });
+      expect(otherRun(app())).toBe(`The machine still holds test.s, ${text}.`);
+    }
+  });
+
+  it('is not said to be given up after its end or an edit', async () => {
+    const { app } = await openWith('only');
+    await app().step();
+    app().newFile();
+    app().setSource('mine');
+    await app().step();
+    expect(app()).toMatchObject({ loaded: { source: 'mine' }, notice: null });
+    app().setSource(THREE);
+    await app().step();
+    app().setSource(`${THREE} #`);
+    await app().step();
+    expect(app().notice).toBeNull();
+  });
+
+  it('loads an example at once after a run of the same text, or one that has not begun', async () => {
+    const { app, engine, isLive } = await open();
+    await app().step();
+    app().openExample(EXAMPLES[0].id);
+    await settled();
+    expect(isLive(app())).toBe(true);
+    app().openExample(EXAMPLES[1].id);
+    await settled();
+    expect(isLive(app())).toBe(true);
+    expect(engine.load).toHaveBeenCalledTimes(3);
+  });
+
+  it('runs an example that is run as soon as it is opened', async () => {
+    const { app, engine, isLive } = await open();
+    const slow = later<AssembleResult>(), { assembled } = app();
+    engine.assemble.mockReturnValueOnce(slow.promise);
+    app().openExample(EXAMPLES[0].id); // the lines are known already, so Run does not wait for them
+    const loads = later<ReturnType<typeof machine>>();
+    engine.load.mockReturnValueOnce(loads.promise);
+    const run = app().run();
+    slow.resolve(assembled!);
+    await settled();
+    loads.resolve(machine({ state: 'loaded' }));
+    await run;
+    await settled();
+    expect(isLive(app())).toBe(true);
+    expect(app().sim?.state).toBe('running');
+    expect(engine.load).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays where it is when a program with errors is reset', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().step();
+    app().newFile();
+    app().setSource('bad');
+    await app().reset();
+    expect(engine.reset).not.toHaveBeenCalled();
+    expect(app()).toMatchObject({ loaded: { source: THREE }, sim: { steps: 1 } });
+  });
+
+  it('does not show its lines beside a program that has errors or was not assembled', async () => {
+    const { app, engine, EngineError, shownProgram } = await openWith(THREE);
+    app().newFile();
+    app().setSource('bad');
+    await app().assemble();
+    expect(shownProgram(app()).result).toBeNull();
+    app().setSource(THREE);
+    await app().assemble();
+    engine.assemble.mockRejectedValueOnce(new EngineError('stopped', 'The simulator was stopped.'));
+    app().newFile();
+    await app().assemble();
+    expect(shownProgram(app()).result).toBeNull();
+  });
+
+  it('keeps its breakpoints, and those of this program wait until it is loaded', async () => {
+    const { app, engine } = await openWith(THREE, [1]);
+    await app().step();
+    app().newFile();
+    app().setSource(THREE);
+    engine.setBreakpoints.mockClear();
+    app().toggleBreakpoint(3);
+    await settled();
+    expect(engine.setBreakpoints).not.toHaveBeenCalled();
+    await app().step();
+    expect(engine.setBreakpoints.mock.calls).toEqual([[[0x00400008]]]);
+  });
+
+  it('gets the breakpoints that were changed while its text was another', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().step();
+    app().setSource(`new\n${THREE}`);
+    app().toggleBreakpoint(3);
+    app().setSource(THREE, [2]);
+    await settled();
+    expect(engine.setBreakpoints).toHaveBeenLastCalledWith([0x00400004]);
+  });
+
+  it('does not hold up this one while its run is being paused', async () => {
+    const { app, engine, isLive } = await openWith(THREE);
+    for (const command of ['step', 'autoStep'] as const) {
+      await app().run();
+      const pause = later<ReturnType<typeof machine>>();
+      engine.pause.mockReturnValueOnce(pause.promise as never);
+      app().newFile();
+      app().setSource(THREE);
+      const done = app()[command]();
+      await settled();
+      pause.resolve({ ...engine.current, state: 'paused' });
+      expect(isLive(app()), command).toBe(true);
+      if (command === 'autoStep') void app().pause();
+      await done;
+    }
+  });
+
+  it('is not run in place of the one that Run was for, while an automatic step ends', async () => {
+    const { app, engine } = await openWith(THREE);
+    const step = later<ReturnType<typeof machine>>();
+    engine.step.mockReturnValueOnce(step.promise);
+    const walk = app().autoStep();
+    await settled();
+    const run = app().run();
+    app().newFile();
+    app().setSource('mine');
+    step.resolve({ ...engine.current, state: 'paused', steps: 1 });
+    await Promise.all([run, walk]);
+    expect(engine.run).not.toHaveBeenCalled();
+    expect(app()).toMatchObject({ busy: false, loaded: { source: THREE } });
+  });
+
+  it('does not get the steps of a link that the simulator stopped on', async () => {
+    const { app, engine, EngineError } = await open();
+    for (let i = 0; i < 3; i++) engine.assemble.mockRejectedValueOnce(new EngineError('stopped', 'The simulator was stopped.'));
+    await app().openLink(LINK);
+    app().openExample(EXAMPLES[2].id);
+    await settled();
+    engine.status({ phase: 'starting' });
+    engine.status({ phase: 'ready', fresh: true });
+    await settled();
+    expect(engine.step).not.toHaveBeenCalled();
+  });
+
+  it('has nothing to say to whoever looks at this one', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().step();
+    app().newFile();
+    for (const patch of [{ output: 'text' }, { state: 'input_wait' }, { state: 'error', error: 'It went wrong.' }] as const) engine.report(patch);
+    expect(app()).toMatchObject({ consoleUnread: false, inspector: 'registers', notice: null });
+  });
+
+  it('is named when the simulator stops during its run, and only then', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().step();
+    app().newFile();
+    engine.status({ phase: 'starting' });
+    expect(app()).toMatchObject({ sim: null, loaded: null, ...info('The simulator stopped, so the run of test.s is over.') });
+    app().dismissNotice();
+    engine.status({ phase: 'ready', fresh: true });
+    await settled();
+    engine.status({ phase: 'starting' });
+    expect(app().notice).toBeNull();
+  });
+});
