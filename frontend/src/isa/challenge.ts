@@ -74,6 +74,8 @@ export interface ChallengeEntry {
   readonly starter: string;
   /** What each solution costs, measured in the test of the first goal, or else in the first test. */
   readonly costs: readonly Costs[];
+  /** The text of each solution, or null where the page may show only what it costs. Shown after solving. */
+  readonly solutions: readonly (string | null)[];
 }
 
 /** Challenges that are listed together, by their ids and in that order. */

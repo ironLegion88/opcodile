@@ -68,12 +68,18 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await expect(status(page)).toHaveText(/ · step 2$/);
   await expect(page.getByRole('row').filter({ hasText: '$t0' })).toContainText('0x00000063');
 
+  const solutions = section(page).getByRole('list', { name: 'Solutions, and what they cost in the test “three numbers”' });
   await replace(page, RIGHT);
   await expect(section(page).getByText('You have changed the program since this check.')).toBeVisible();
+  await expect(solutions).toHaveCount(0);
   await check.click();
   await expect(section(page).getByRole('status')).toHaveText('All 2 tests passed.');
   await expect(section(page)).toContainText('An array is words at addresses 4 bytes apart');
   await expect(section(page).getByText('Solved', { exact: true })).toBeVisible();
+  await expect(solutions.getByRole('listitem')).toHaveText([/^Yours20 instructions$/, /\d+ instructions$/]);
+  await expect(solutions.getByRole('region')).toHaveCount(0);
+  await solutions.getByRole('button').click();
+  await expect(solutions.getByRole('region', { name: 'Program: ' })).toContainText('$a0');
 
   await section(page).getByRole('link', { name: 'All challenges' }).click();
   await expect(row).toContainText('Solved, 20 instructions');

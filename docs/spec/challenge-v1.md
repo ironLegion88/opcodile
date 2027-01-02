@@ -98,7 +98,7 @@ Each challenge is in exactly one set.
 | `[timing]` | | the machine that cycles are counted on, with the keys of the simulator's configuration. What you leave out has its default |
 | `[[test]]` | required | one or more, the simplest first |
 | `[[goal]]` | | limits on what a test may cost |
-| `[[solution]]` | required | one or more: `file`, `name`, and optionally `about`, a text, and `show = "never"` if the page may show what it costs but not its text |
+| `[[solution]]` | required | one or more: `file`, `name`, and optionally `about`, a text, and `show = "never"` if the page may show what it costs but not its text. Learners see them after solving, with what each costs in the test of the first goal, or else in the first test |
 
 A key that is not on this page is an error.
 

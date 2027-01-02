@@ -116,8 +116,10 @@ class Entry:
     def generated(self):
         """What the pages get: the challenge as it is written, and what its files say and cost."""
         challenge = self.challenge
-        costs = [Program(challenge, text(self.folder / s["file"])).check(challenge.measured)["costs"] for s in challenge.solutions]
-        return {"spec": challenge.data, "timing": challenge.timing, "starter": text(self.folder / "starter.s"), "costs": costs}
+        sources = [text(self.folder / s["file"]) for s in challenge.solutions]
+        return {"spec": challenge.data, "timing": challenge.timing, "starter": text(self.folder / "starter.s"),
+                "costs": [Program(challenge, source).check(challenge.measured)["costs"] for source in sources],
+                "solutions": [None if s.get("show") == "never" else source for s, source in zip(challenge.solutions, sources)]}
 
 
 def read_sets(path, ids):

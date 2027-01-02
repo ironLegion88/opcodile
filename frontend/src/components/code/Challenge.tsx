@@ -4,8 +4,8 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { challengeOf, isaOf } from '@/isa';
-import type { ChallengeEntry } from '@/isa/challenge';
-import { costText, goalLines, machineText, messageParts, RESULT, testLines, verdict } from '@/lib/challenge';
+import type { ChallengeEntry, Costs } from '@/isa/challenge';
+import { costText, goalLines, machineText, measuredTest, messageParts, RESULT, testLines, verdict } from '@/lib/challenge';
 import { downloadProgram } from '@/lib/download';
 import type { TestResult } from '@/lib/engine';
 import { withResult } from '@/lib/saved-file';
@@ -90,6 +90,45 @@ function Test({ entry: { spec, timing }, at, result, open, toggle }: TestProps) 
   );
 }
 
+/** The solutions that come with a challenge, for who has solved it: what each costs, below what their own does, and its text. */
+function Solutions({ entry: { spec, timing, costs, solutions }, own }: { entry: ChallengeEntry; own: Costs | undefined }) {
+  const [open, setOpen] = useState<readonly number[]>([]);
+  const row = (name: string, cost: Costs) => (
+    <>
+      <span className="flex-1 min-w-0 text-ink">{name}</span>
+      <span className="shrink-0 mono text-[12px] leading-[19px] text-ink-2">{costText(cost, timing !== null)}</span>
+    </>
+  );
+  const ROW = 'w-full min-h-9 py-1.5 flex items-start gap-x-2 text-left text-[13px]';
+  return (
+    <div className="flex flex-col">
+      <p id="solutions-h" className="m-0 mb-1.5 text-[12.5px] text-ink-2">Solutions, and what they cost in the test “{spec.test[measuredTest(spec)].name}”</p>
+      <ul aria-labelledby="solutions-h" className="m-0 p-0 list-none border-y border-rule">
+        {own && <li className={`${ROW} pl-[22px]`}>{row('Yours', own)}</li>}
+        {spec.solution.map(({ file, name, about }, i) => {
+          const source = solutions[i], shown = open.includes(i);
+          return (
+            <li key={file} className="border-t border-rule first:border-t-0">
+              {source === null && !about ? <div className={`${ROW} pl-[22px]`}>{row(name, costs[i])}</div> : (
+                <button onClick={() => setOpen(shown ? open.filter((o) => o !== i) : [...open, i])} aria-expanded={shown} className={`${ROW} hover:bg-figure rounded`}>
+                  <ChevronRight size={14} aria-hidden="true" className={`mt-[3px] shrink-0 text-ink-3 ${shown ? 'rotate-90' : ''}`} />
+                  {row(name, costs[i])}
+                </button>
+              )}
+              {shown && (
+                <div className="pl-[22px] pb-3 flex flex-col gap-2">
+                  {about && <p className="m-0 text-[13.5px] text-ink"><Marked text={about} /></p>}
+                  {source !== null && <pre role="region" aria-label={`Program: ${name}`} tabIndex={0} className="relative m-0 p-3 rounded-lg border border-rule bg-sheet mono text-[12.5px] leading-[1.6] text-ink overflow-x-auto">{source.trimEnd()}</pre>}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /** The next challenge of the same set, or null after the last one. */
 function nextOf(name: string): ChallengeEntry | null {
   const [isa, id] = name.split('/'), set = isaOf(isa).challengeSets.find((s) => s.challenges.includes(id));
@@ -168,6 +207,8 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
               )}
             </div>
           )}
+          {/* What was measured with another version of the tests is not to be compared */}
+          {solved && <Solutions entry={entry} own={(solved.version ?? spec.version) < spec.version ? undefined : solved.costs} />}
           <div className="flex flex-col">
             {edited && !running && <p className="m-0 mb-1.5 text-[12.5px] text-ink-2">You have changed the program since this check.</p>}
             <ol aria-label="Tests" className="m-0 p-0 list-none border-y border-rule">

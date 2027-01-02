@@ -82,6 +82,8 @@ for (const theme of ['light', 'dark']) {
     await section.getByRole('button', { name: 'Check' }).click();
     await expect(section.getByText('Solved', { exact: true })).toBeVisible();
     await look('solved');
+    await section.getByRole('button', { name: /^Two numbers in each pass/ }).click();
+    await look('a solution');
     await section.getByRole('button', { name: 'Task and tests' }).click();
     await look('folded');
     await page.keyboard.press('F10');

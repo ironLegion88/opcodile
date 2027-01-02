@@ -373,6 +373,7 @@ The task of the program in the editor, as a labelled region on paper, closed by 
 - **Save result:** a quiet button below the tests, with a sentence in ink-2 beside it about what the file is. It is there while the results are about the program as it is.
 - **Hints:** numbered, in the serif. They come after the first check, one for each press of a quiet button.
 - **Solved:** the one idea of the challenge in the serif, and the next challenge as a link.
+- **Solutions:** only once the challenge is solved, a ruled list like the tests: what the learner's own program costs, then each solution by its name, with its cost right-aligned in mono. A solution opens to its text, in mono on a sheet with a rule around it, which scrolls sideways if a line is too long.
 - **Motion:** none of its own.
 
 ### Ruled Tables

@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, open, PAGES, test } from './test';
+import { expect, open, PAGES, replace, test } from './test';
 
 // Each system draws text a little differently, and the reference pictures come from CI's
 test.skip(process.platform !== 'linux', 'the reference pictures were taken on Linux');
@@ -48,5 +49,18 @@ for (const { screen, width, theme } of SCREENS) {
     await steady(page);
     await page.locator('#content').evaluate((el) => { el.scrollTop = 0; });
     await expect(page).toHaveScreenshot(`challenge-${screen}.png`);
+  });
+
+  test(`the solutions of a challenge look as before on a ${screen}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1800 }); // all of the section is in view
+    await open(page, `/?challenge=by-rows&theme=${theme}`);
+    await replace(page, readFileSync('../challenges/mips32/by-rows/solution.s', 'utf8').replace(/\r/g, ''));
+    const section = page.getByRole('region', { name: 'Challenge: ' });
+    await section.getByRole('button', { name: 'Check' }).click();
+    await section.getByRole('button', { name: /^One loop/ }).click();
+    await expect(section.getByRole('region', { name: 'Program: One loop' })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.mouse.move(0, 0);
+    await expect(section).toHaveScreenshot(`solutions-${screen}.png`);
   });
 }

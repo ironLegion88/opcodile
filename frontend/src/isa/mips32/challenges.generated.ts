@@ -26,6 +26,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# $t0, $t1, $t2: three numbers\n# Leave their sum in $t3\n.text\n\n",
     costs: [{"instructions": 2, "cycles": 6, "stalls": 0}],
+    solutions: [".text\n    addu  $t3, $t0, $t1\n    addu  $t3, $t3, $t2\n"],
   },
   {
     spec: {
@@ -45,6 +46,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# $a0: address of a word    $a1: address of another word\n# Swap the two words in memory\n.text\n\n",
     costs: [{"instructions": 4, "cycles": 9, "stalls": 1}],
+    solutions: [".text\n    lw    $t0, 0($a0)\n    lw    $t1, 0($a1)\n    sw    $t1, 0($a0)\n    sw    $t0, 0($a1)\n"],
   },
   {
     spec: {
@@ -64,6 +66,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# $t0, $t1: two signed numbers\n# Leave the larger one in $t2\n.text\n\n",
     costs: [{"instructions": 3, "cycles": 8, "stalls": 1}],
+    solutions: [".text\n    move  $t2, $t0\n    bge   $t0, $t1, done\n    move  $t2, $t1\ndone:\n"],
   },
   {
     spec: {
@@ -83,6 +86,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# $a0: address of the first word    $a1: how many words\n# Leave the sum in $s0\n.text\n\n",
     costs: [{"instructions": 17, "cycles": 29, "stalls": 6}],
+    solutions: [".text\n    move  $s0, $zero\n    blez  $a1, done\nnext:\n    lw    $t0, 0($a0)\n    addu  $s0, $s0, $t0\n    addiu $a0, $a0, 4\n    addiu $a1, $a1, -1\n    bgtz  $a1, next\ndone:\n"],
   },
   {
     spec: {
@@ -102,6 +106,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# $a0: address of a text that ends with a zero byte\n# Leave the number of its characters in $s0\n.text\n\n",
     costs: [{"instructions": 48, "cycles": 81, "stalls": 20}],
+    solutions: [".text\n    move  $s0, $zero\nnext:\n    lb    $t0, 0($a0)\n    beq   $t0, $zero, done\n    addiu $s0, $s0, 1\n    addiu $a0, $a0, 1\n    b     next\ndone:\n"],
   },
   {
     spec: {
@@ -122,6 +127,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# $a0: address of the first word    $a1: how many words\n# Counts in $s0 how many of them are 0\n.text\n    move  $s0, $zero\n    move  $t0, $zero         # words looked at so far\nnext:\n    bgt   $t0, $a1, done\n    lw    $t1, 0($a0)\n    bne   $t1, $zero, skip\n    addiu $s0, $s0, 1\nskip:\n    addiu $a0, $a0, 4\n    addiu $t0, $t0, 1\n    b     next\ndone:\n",
     costs: [{"instructions": 27, "cycles": 45, "stalls": 10}, {"instructions": 27, "cycles": 45, "stalls": 10}],
+    solutions: [".text\n    move  $s0, $zero\n    move  $t0, $zero\nnext:\n    bge   $t0, $a1, done\n    lw    $t1, 0($a0)\n    bne   $t1, $zero, skip\n    addiu $s0, $s0, 1\nskip:\n    addiu $a0, $a0, 4\n    addiu $t0, $t0, 1\n    b     next\ndone:\n", ".text\n    move  $s0, $zero\n    li    $t0, 1\nnext:\n    bgt   $t0, $a1, done\n    lw    $t1, 0($a0)\n    bne   $t1, $zero, skip\n    addiu $s0, $s0, 1\nskip:\n    addiu $a0, $a0, 4\n    addiu $t0, $t0, 1\n    b     next\ndone:\n"],
   },
   {
     spec: {
@@ -142,6 +148,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# Read two whole numbers and print their sum\n.text\n\n",
     costs: [{"instructions": 8, "cycles": 12, "stalls": 0}],
+    solutions: [".text\n    li    $v0, 5\n    syscall\n    move  $t0, $v0\n\n    li    $v0, 5\n    syscall\n    addu  $a0, $t0, $v0\n\n    li    $v0, 1\n    syscall\n"],
   },
   {
     spec: {
@@ -163,6 +170,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: null,
     starter: "# sum_of_squares(a, b) returns a times a plus b times b\n.text\nsum_of_squares:\n\n    jr    $ra\n\n# square(x) returns x times x. Like any routine it may change $t0, $t1 and $a1.\nsquare:\n    move  $t0, $a0\n    move  $a1, $a0\n    mul   $t1, $t0, $a1\n    move  $v0, $t1\n    jr    $ra\n",
     costs: [{"instructions": 22, "cycles": 32, "stalls": 2}, {"instructions": 25, "cycles": 34, "stalls": 1}],
+    solutions: [".text\nsum_of_squares:\n    addiu $sp, $sp, -8\n    sw    $ra, 4($sp)\n    sw    $a1, 0($sp)\n    jal   square\n    lw    $a0, 0($sp)\n    sw    $v0, 0($sp)\n    jal   square\n    lw    $t0, 0($sp)\n    addu  $v0, $v0, $t0\n    lw    $ra, 4($sp)\n    addiu $sp, $sp, 8\n    jr    $ra\n\n# square(x) returns x times x. Like any routine it may change $t0, $t1 and $a1.\nsquare:\n    move  $t0, $a0\n    move  $a1, $a0\n    mul   $t1, $t0, $a1\n    move  $v0, $t1\n    jr    $ra\n", ".text\nsum_of_squares:\n    addiu $sp, $sp, -12\n    sw    $ra, 8($sp)\n    sw    $s0, 4($sp)\n    sw    $s1, 0($sp)\n    move  $s0, $a1\n    jal   square\n    move  $s1, $v0\n    move  $a0, $s0\n    jal   square\n    addu  $v0, $v0, $s1\n    lw    $s1, 0($sp)\n    lw    $s0, 4($sp)\n    lw    $ra, 8($sp)\n    addiu $sp, $sp, 12\n    jr    $ra\n\n# square(x) returns x times x. Like any routine it may change $t0, $t1 and $a1.\nsquare:\n    move  $t0, $a0\n    move  $a1, $a0\n    mul   $t1, $t0, $a1\n    move  $v0, $t1\n    jr    $ra\n"],
   },
   {
     spec: {
@@ -185,6 +193,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: {"forwarding": true, "predictor": "not-taken", "branch_stage": "ID", "ex_cycles": {"multiply": 1, "divide": 1}, "l1d": {"size": 4096, "block": 16, "assoc": 2, "replacement": "lru", "miss_penalty": 0, "write_policy": "write-back"}, "l1i": {"size": 4096, "block": 16, "assoc": 2, "replacement": "lru", "miss_penalty": 0}},
     starter: ".text\nsum:\n    move  $v0, $zero\nnext:\n    lw    $t0, 0($a0)\n    addu  $v0, $v0, $t0\n    addiu $a0, $a0, 4\n    addiu $a1, $a1, -1\n    bgtz  $a1, next\n    jr    $ra\n",
     costs: [{"instructions": 202, "cycles": 245, "stalls": 0}, {"instructions": 145, "cycles": 170, "stalls": 1}],
+    solutions: [".text\nsum:\n    move  $v0, $zero\nnext:\n    lw    $t0, 0($a0)\n    addiu $a1, $a1, -1\n    addiu $a0, $a0, 4\n    addu  $v0, $v0, $t0\n    bgtz  $a1, next\n    jr    $ra\n", ".text\nsum:\n    move  $v0, $zero\n    andi  $t2, $a1, 1\n    beq   $t2, $zero, pairs\n    lw    $v0, 0($a0)\n    addiu $a0, $a0, 4\n    addiu $a1, $a1, -1\npairs:\n    blez  $a1, done\nnext:\n    lw    $t0, 0($a0)\n    lw    $t1, 4($a0)\n    addiu $a1, $a1, -2\n    addu  $v0, $v0, $t0\n    addiu $a0, $a0, 8\n    addu  $v0, $v0, $t1\n    bgtz  $a1, next\ndone:\n    jr    $ra\n"],
   },
   {
     spec: {
@@ -207,5 +216,6 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: {"forwarding": true, "predictor": "not-taken", "branch_stage": "ID", "ex_cycles": {"multiply": 1, "divide": 1}, "l1d": {"size": 256, "block": 16, "assoc": 1, "replacement": "lru", "miss_penalty": 20, "write_policy": "write-back"}, "l1i": {"size": 4096, "block": 16, "assoc": 2, "replacement": "lru", "miss_penalty": 0}},
     starter: ".text\nsum:\n    move  $v0, $zero\n    sll   $t0, $a2, 2         # the bytes of a row\ncolumn:\n    move  $t1, $a0            # the first word of the column\n    move  $t2, $a1\ndown:\n    lw    $t3, 0($t1)\n    addiu $t2, $t2, -1\n    addu  $t1, $t1, $t0       # the word below\n    addu  $v0, $v0, $t3\n    bgtz  $t2, down\n    addiu $a2, $a2, -1\n    addiu $a0, $a0, 4         # the next column\n    bgtz  $a2, column\n    jr    $ra\n",
     costs: [{"instructions": 666, "cycles": 1445, "stalls": 8}, {"instructions": 643, "cycles": 1414, "stalls": 0}],
+    solutions: [".text\nsum:\n    move  $v0, $zero\nrow:\n    move  $t2, $a2\nacross:\n    lw    $t3, 0($a0)\n    addiu $t2, $t2, -1\n    addiu $a0, $a0, 4         # the next word, and after the last one the next row\n    addu  $v0, $v0, $t3\n    bgtz  $t2, across\n    addiu $a1, $a1, -1\n    bgtz  $a1, row\n    jr    $ra\n", ".text\nsum:\n    move  $v0, $zero\n    mul   $t0, $a1, $a2       # all words\nnext:\n    lw    $t1, 0($a0)\n    addiu $t0, $t0, -1\n    addiu $a0, $a0, 4\n    addu  $v0, $v0, $t1\n    bgtz  $t0, next\n    jr    $ra\n"],
   },
 ];
