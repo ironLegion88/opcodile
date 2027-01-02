@@ -215,6 +215,15 @@ test('the settings of a challenge cannot be changed while the machine holds it',
   await expect(page.getByLabel('Size')).toBeEnabled();
 });
 
+test('Memory shows the cache of a challenge, also if it is smaller than those to choose from', async ({ page }) => {
+  await open(page, '/?challenge=by-rows');
+  await expect(section(page)).toContainText('20 cycles for each miss in the data cache of 256 bytes');
+  await page.keyboard.press('F10');
+  await expect(status(page)).toHaveText(/ · step 1$/);
+  await goTo(page, 'Memory');
+  for (const [field, value] of [['Size', '256 B'], ['Block', '16 B'], ['Ways', 'direct-mapped']]) await expect(page.getByLabel(field).locator('option:checked')).toHaveText(value);
+});
+
 test('the section folds and its tests open with the keyboard, and both stay so on the way back', async ({ page }) => {
   await open(page, '/?challenge=sum-array');
   const fold = section(page).getByRole('button', { name: 'Task and tests' }), tests = section(page).getByRole('list', { name: 'Tests' });
