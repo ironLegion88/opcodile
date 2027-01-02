@@ -60,7 +60,7 @@ challenges/mips32/double/
     wrong-sign.s                  optional: a program that must fail
 ```
 
-The first line of a `wrong-*.s` is a comment that names the test it fails: `# fails: a negative number`. Write one for each mistake that you expect. It shows that your tests catch it.
+All of them are UTF-8. The first line of a `wrong-*.s` is a comment that names the test it fails: `# fails: a negative number`. Write one for each mistake that you expect. It shows that your tests catch it.
 
 `sets.toml`:
 
@@ -76,7 +76,7 @@ challenges = ["double"]
 
 Each challenge is in exactly one set.
 
-`python tools/challenges.py try double my-program.s` says what the page would say about a program. `python tools/challenges.py check` checks every rule on this page, and `gen` writes the file that the pages read. Both need Python 3.11 or later and nothing else.
+`python tools/challenges.py try double my-program.s` says what the page would say about a program, and what each test costs. `python tools/challenges.py check` checks every rule on this page, and `gen` writes the file that the pages read. Both need Python 3.11 or later and nothing else.
 
 ## The task
 
@@ -178,7 +178,7 @@ Every test needs at least one key of the second table.
 
 ## A goal
 
-`name`, the name of a `test`, and one or more of `instructions`, `cycles` and `stalls`, each the most that the test may take. `cycles` and `stalls` need `[timing]`.
+`try` says what your solution costs; leave some room above that, for programs that solve the task in another way. A goal has a `name`, the name of a `test`, and one or more of `instructions`, `cycles` and `stalls`, each the most that the test may take. `cycles` and `stalls` need `[timing]`.
 
 ```toml
 format = 1
@@ -243,7 +243,7 @@ The file proves nothing: anybody can edit it. So whoever grades it checks the pr
 python tools/challenges.py grade FOLDER --csv results.csv
 ```
 
-This checks every `.s` and `.asm` file in the folder and in the folders in it, in the same way as the page. `--challenge sum-array` says which challenge the files are for, if they do not say so themselves or if it has to be this one; `--challenge my-challenge.toml` takes one of your own, which needs no folder and no solution file.
+This checks every `.s` and `.asm` file in the folder and in the folders in it, in the same way as the page. `--challenge sum-array` says which challenge the files are for, if they do not say so themselves or if it has to be this one; `--challenge my-challenge.toml` takes one of your own, which needs no folder and no `[[solution]]`, and may have any `topic` and `level`. `--csv` writes over an earlier table of results, and over no other file.
 
 ## What `check` refuses
 

@@ -182,12 +182,15 @@ def test_memory_that_differs():
 
 
 def test_texts_that_differ():
-    def copy(source, room=8):
-        return said(task({"data": {"to": {"space": room}}, "registers": {"$a0": "@to"}, "data_after": {"to": "ab"}}), source)
+    def copy(source, room=8, expected="ab"):
+        return said(task({"data": {"to": {"space": room}}, "registers": {"$a0": "@to"}, "data_after": {"to": expected}}), source)
 
     a, b = "li $t0, 97\nsb $t0, 0($a0)\n", "li $t0, 98\nsb $t0, 1($a0)\n"
     assert copy(a + b + "sb $zero, 2($a0)")[0] == "passed"
     assert copy(a + b) == ("failed", '`to` is "ab\u00aa", expected "ab". There is no zero at its end.', None)
+    assert copy("") == ("failed", "The byte at `to` is 170, expected 97.", None)      # no text was ever there
+    assert copy("", expected="") == ("failed", "The byte at `to` is 170, expected 0.", None)
+    assert copy(a, expected="") == ("failed", '`to` is "a", expected "".', 2)
     assert copy(a + "sb $t0, 1($a0)\nsb $zero, 2($a0)") == ("failed", '`to` is "aa", expected "ab".', 3)
     assert copy(a + b + "sb $zero, 2($a0)\nsb $zero, 7($a0)") == (
         "failed", "The byte at `to`+7 is 0, expected 170. The task does not say that this changes, so it must stay as it was.", 6)
@@ -386,7 +389,7 @@ def test_bad_challenges(key, value, message):
 
 
 def test_keys_that_must_be_there():
-    for key in ("format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test", "solution"):
+    for key in ("format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test"):
         assert broken(lambda data: data.pop(key)) == f"the challenge: {key} must be there"
 
 

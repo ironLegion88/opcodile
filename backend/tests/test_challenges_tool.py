@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("tomllib")
+from backend.timing_model import BRANCH_STAGES, PREDICTORS, REPLACEMENTS, WRITE_POLICIES, default_config  # noqa: E402
 from tools import challenges  # noqa: E402
 
 GOOD = """\
@@ -65,6 +66,8 @@ def test_a_right_challenge(folder):
     ("challenge.toml", '"double"', '"other"', "mips32/double: id: must be 'double', as the folder is called"),
     ("challenge.toml", 'level = "Core"', "", "mips32/double: the challenge: level must be there"),
     ("challenge.toml", 'level = "Core"', "level = Core", "mips32/double: Invalid value"),
+    ("challenge.toml", 'level = "Core"', 'level = "Easy"', "mips32/double: level: must be one of Start here, Core, Deeper"),
+    ("challenge.toml", '"Basics"', '"Caches"', "mips32/double: topic: must be one of Basics, Procedures & stack,"),
     ("challenge.toml", "42", "43", "mips32/double: solution.s does not pass 'a number': `$s0` is 42, expected 43."),
     ("challenge.toml", "version = 1", "version = 1\nstop_after = 3", "solution.s takes"),
     ("challenge.toml", "solution.s", "best.s", "the file best.s is missing"),
@@ -99,6 +102,16 @@ def test_other_files_and_challenges_in_no_set(folder):
     assert "mips32/sets.toml: 'triple' is in no set" in found(folder)
 
 
+@pytest.mark.parametrize("file", ["challenge.toml", "starter.s", "solution.s", "wrong-once.s"])
+def test_files_of_a_challenge_are_utf8(folder, file):
+    path = folder / file
+    content = path.read_bytes().replace(b"\r\n", b"\n")
+    path.write_bytes(b"\xef\xbb\xbf" + content.replace(b"\n", b"\r\n"))     # as Notepad may save it
+    assert found(folder) == []
+    path.write_bytes(content + b"\n# caf\xe9\n")
+    assert found(folder) == [f"mips32/double: {file} is not UTF-8: save it with that encoding"]
+
+
 def test_a_goal_leaves_room_for_the_lines_that_end_a_program(folder):
     """A learner who ends the program with a system call takes two instructions more than one who does not."""
     path = folder / "challenge.toml"
@@ -118,7 +131,15 @@ def test_try(capsys, tmp_path):
     program = tmp_path / "mine.s"
     program.write_text("li $s0, 4", encoding="utf-8")
     assert challenges.main(["try", "sum-array", str(program)]) == 1
-    assert capsys.readouterr().out == "passed  three numbers\nFAILED  an empty array: `$s0` is 4, expected 0.\n"
+    assert capsys.readouterr().out == ("passed  three numbers\n        1 instruction\n"
+                                       "FAILED  an empty array: `$s0` is 4, expected 0.\n        1 instruction\n")
+    program.write_bytes(b"\xef\xbb\xbf.text\nli $s0, 4")      # with a mark, as from Notepad
+    assert challenges.main(["try", "sum-array", str(program)]) == 1 and "passed  three numbers" in capsys.readouterr().out
+    program.write_bytes(b"# caf\xe9\n.text\nli $s0, 4")        # not UTF-8
+    assert challenges.main(["try", "sum-array", str(program)]) == 1 and "passed  three numbers" in capsys.readouterr().out
+    solution = challenges.CHALLENGES / "mips32" / "by-rows" / "solution.s"
+    assert challenges.main(["try", "by-rows", str(solution)]) == 0
+    assert "666 instructions, 1,445 cycles, 8 stalls" in capsys.readouterr().out
     assert challenges.main(["try", "mips32/none", str(program)]) == 2
 
 
@@ -198,6 +219,43 @@ def test_grade_with_a_challenge_of_ones_own(tmp_path, folder):
     code, rows = graded(work, "--challenge", str(folder / "challenge.toml"))
     assert code == 0 and rows["a.s"]["solved"] == "yes" and rows["a.s"]["note"] == ""
     assert rows["b.ASM"]["solved"] == "no" and rows["b.ASM"]["note"] == "saved for mips32/sum-array"
+
+
+def test_grade_writes_over_no_file_but_an_earlier_table(tmp_path, capsys):
+    hand_in(tmp_path, ana=SAVED)
+    program = tmp_path / "ana" / "sum-array.s"
+    assert challenges.main(["grade", str(tmp_path), "--csv", str(program)]) == 2
+    assert "the name of a program" in capsys.readouterr().err and program.read_text(encoding="utf-8") == SAVED
+    program.write_bytes(b"")
+    assert challenges.main(["grade", str(tmp_path), "--csv", str(program)]) == 2
+    assert "the name of a program" in capsys.readouterr().err and program.read_bytes() == b""
+    notes = tmp_path / "notes.txt"
+    notes.write_text("Ana was ill", encoding="utf-8")
+    assert challenges.main(["grade", str(tmp_path), "--csv", str(notes)]) == 2
+    assert "no table of results" in capsys.readouterr().err and notes.read_text(encoding="utf-8") == "Ana was ill"
+    notes.unlink()
+    assert graded(tmp_path) == graded(tmp_path)
+
+
+def test_grade_asks_less_of_a_challenge_than_check(tmp_path, folder):
+    toml = folder / "challenge.toml"
+    toml.write_bytes(b"\xef\xbb\xbf" + GOOD[:GOOD.index("[[solution]]")].replace("Basics", "Recursion").encode())
+    (folder / "a.s").write_text(SOLUTION, encoding="utf-8")
+    assert graded(folder, "--challenge", str(toml))[1]["a.s"]["solved"] == "yes"
+    (folder / "a.s").unlink()
+    (folder / "results.csv").unlink()
+    assert any("topic: must be one of" in line for line in found(folder))
+    toml.write_text(toml.read_text(encoding="utf-8-sig").replace("Recursion", "Basics"), encoding="utf-8")
+    assert any("solution must be there" in line for line in found(folder))
+    toml.write_bytes(GOOD.replace("Twice", "Doppelt f\u00fcr dich").encode("cp1252"))
+    assert challenges.main(["grade", str(folder), "--challenge", str(toml)]) == 2
+
+
+def test_the_specification_names_every_key_of_the_machine():
+    spec = (Path(challenges.ROOT) / "docs" / "spec" / "challenge-v1.md").read_text(encoding="utf-8")
+    config = default_config()
+    for key in {*config, *config["ex_cycles"], *config["l1d"], *config["l1i"], *PREDICTORS, *BRANCH_STAGES, *REPLACEMENTS, *WRITE_POLICIES}:
+        assert f"`{key}`" in spec or f'`"{key}"`' in spec, key
 
 
 def test_grade_goes_on_after_a_program_that_breaks_the_simulator(tmp_path, monkeypatch):
