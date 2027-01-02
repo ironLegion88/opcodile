@@ -87,6 +87,7 @@ async function checkReplies(site) {
     check(reply.status === (path === '/no-such-page' ? 404 : 200), `${path} answers ${reply.status}`);
     check(/(^|; )default-src 'self';/.test(policy) && /frame-ancestors 'none'/.test(policy), `${path} has the policy "${policy}"`);
     check(reply.headers.get('x-content-type-options') === 'nosniff', `${path} lets a browser guess types`);
+    if (reply.status === 404) check(/<h1[^>]*>Page not found<\/h1>/.test(await reply.text()), `${path} shows another page than ours`);
   }
   // A browser that keeps "not found" is stuck with it, so no answer may be used again without asking
   const { pyodide, core } = JSON.parse(readFileSync(join(frontend, 'public', 'engine', 'manifest.json'), 'utf8'));
