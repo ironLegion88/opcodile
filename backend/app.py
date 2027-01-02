@@ -101,6 +101,12 @@ def handle_simulate_load():
     return answer_body("load")
 
 
+@app.route('/api/challenge/read', methods=['POST'])
+def handle_read_challenge():
+    """What a challenge.toml says: {text} -> {challenge, timing}."""
+    return answer_body("read_challenge")
+
+
 @app.route('/api/challenge/check', methods=['POST'])
 def handle_check():
     """What one test of a challenge says about a program: {source, challenge, test}. The machine stays as it is."""

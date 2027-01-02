@@ -53,7 +53,8 @@ export interface ChallengeSpec {
   readonly stop_after?: number;
   readonly test: readonly ChallengeTest[];
   readonly goal?: readonly { readonly name: string; readonly test: string; readonly instructions?: number; readonly cycles?: number; readonly stalls?: number }[];
-  readonly solution: readonly {
+  /** Every challenge of this page has one; one that somebody opened from a file has none. */
+  readonly solution?: readonly {
     readonly file: string;
     readonly name: string;
     readonly about?: string;
@@ -65,6 +66,9 @@ export interface ChallengeSpec {
 
 export interface Costs { readonly instructions: number; readonly cycles: number; readonly stalls: number }
 
+/** The name of a challenge in links and in saved work, as in "mips32/sum-array". */
+export const nameOf = ({ isa, id }: Pick<ChallengeSpec, 'isa' | 'id'>): string => `${isa}/${id}`;
+
 /** A challenge with what its files say. */
 export interface ChallengeEntry {
   readonly spec: ChallengeSpec;
@@ -74,6 +78,8 @@ export interface ChallengeEntry {
   readonly starter: string;
   /** What each solution costs, measured in the test of the first goal, or else in the first test. */
   readonly costs: readonly Costs[];
+  /** The text of each solution, or null where the page may show only what it costs. Shown after solving. */
+  readonly solutions: readonly (string | null)[];
 }
 
 /** Challenges that are listed together, by their ids and in that order. */

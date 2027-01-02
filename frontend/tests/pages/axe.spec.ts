@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { draft, expect, open, PAGES, replace, scroll, test } from './test';
+import { challengeFile, chooseChallenge, draft, expect, open, PAGES, replace, scroll, test } from './test';
 
 /** Desktop, tablet and phone. */
 const WIDTHS = [1440, 820, 390];
@@ -82,6 +82,8 @@ for (const theme of ['light', 'dark']) {
     await section.getByRole('button', { name: 'Check' }).click();
     await expect(section.getByText('Solved', { exact: true })).toBeVisible();
     await look('solved');
+    await section.getByRole('button', { name: /^Two numbers in each pass/ }).click();
+    await look('a solution');
     await section.getByRole('button', { name: 'Task and tests' }).click();
     await look('folded');
     await page.keyboard.press('F10');
@@ -91,6 +93,14 @@ for (const theme of ['light', 'dark']) {
       await expect(page.getByText('is measured with these settings')).toBeVisible();
       await look(`locked settings on ${name}`);
     }
+    await open(page, `/practice?theme=${theme}`);
+    // With an instruction to start with: open() waits until the page says how many there are
+    await chooseChallenge(page, challengeFile().replaceAll('Twice as much', `Twice as much, ${'and its name is long '.repeat(6)}`).replace('.text\n', '.text\nnop\n'));
+    await expect(page.getByRole('region', { name: 'Challenge: Twice as much' })).toBeVisible();
+    await open(page, `/practice?theme=${theme}`);
+    await chooseChallenge(page, 'id = \nversion = 1');
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('week-3.toml cannot be opened as a challenge');
+    await look('a challenge from a file, and one that is refused');
     await page.getByRole('button', { name: 'Program menu' }).click();
     await page.getByRole('menuitem', { name: /^Delete programs and reset/ }).click();
     await expect(page.getByRole('button', { name: 'Delete and reset' })).toBeVisible();

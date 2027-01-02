@@ -51,6 +51,9 @@ export function testLines({ routine }: Pick<ChallengeSpec, 'routine'>, test: Cha
 /** What a test cost. Cycles only if the challenge says on which machine they are counted: the learner's own can be another one. */
 export const costText = (costs: Costs, timed: boolean) => plural(timed ? costs.cycles : costs.instructions, timed ? 'cycle' : 'instruction');
 
+/** The number of the test whose costs stand for the program: that of the first goal, or else the first. */
+export const measuredTest = ({ goal, test }: Pick<ChallengeSpec, 'goal' | 'test'>): number => Math.max(test.findIndex((t) => t.name === goal?.[0]?.test), 0);
+
 /** The limits of the goals that are measured in a test, such as "at most 250 cycles". */
 export const goalLines = ({ goal = [] }: Pick<ChallengeSpec, 'goal'>, test: ChallengeTest): string[] =>
   goal.filter((g) => g.test === test.name).flatMap((g) => (['instructions', 'cycles', 'stalls'] as const).flatMap((what) => (g[what] === undefined ? [] : [`at most ${plural(g[what], what.slice(0, -1))}`])));
@@ -94,7 +97,7 @@ export function machineText({ forwarding, predictor, branch_stage, ex_cycles, l1
   return [
     `forwarding ${forwarding ? 'on' : 'off'}`, `branch predictor ${predictorName(predictor)}`, branch_stage && `branches resolved in ${branch_stage}`,
     ex_cycles && ex_cycles.multiply > 1 && `integer multiply in ${ex_cycles.multiply} cycles`, ex_cycles && ex_cycles.divide > 1 && `integer divide in ${ex_cycles.divide} cycles`,
-    l1d.miss_penalty && `${plural(l1d.miss_penalty, 'cycle')} for each miss in the data cache`, l1i.miss_penalty && `${plural(l1i.miss_penalty, 'cycle')} for each miss in the instruction cache`,
+    l1d.miss_penalty && `${plural(l1d.miss_penalty, 'cycle')} for each miss in the data cache of ${plural(l1d.size, 'byte')}`, l1i.miss_penalty && `${plural(l1i.miss_penalty, 'cycle')} for each miss in the instruction cache of ${plural(l1i.size, 'byte')}`,
   ].filter(Boolean).join(', ');
 }
 

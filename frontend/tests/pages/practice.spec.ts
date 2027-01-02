@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, kept, open, programs, replace, test, write } from './test';
+import { challengeFile, chooseChallenge, expect, kept, open, programs, replace, test, write } from './test';
 
 const MINE = '.text\nmain:\n  addiu $t0, $zero, 42\n';
 /** Adds up an array, and one word even if there is none. */
@@ -67,12 +68,18 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await expect(status(page)).toHaveText(/ · step 2$/);
   await expect(page.getByRole('row').filter({ hasText: '$t0' })).toContainText('0x00000063');
 
+  const solutions = section(page).getByRole('list', { name: 'Solutions, and what they cost in the test “three numbers”' });
   await replace(page, RIGHT);
   await expect(section(page).getByText('You have changed the program since this check.')).toBeVisible();
+  await expect(solutions).toHaveCount(0);
   await check.click();
   await expect(section(page).getByRole('status')).toHaveText('All 2 tests passed.');
   await expect(section(page)).toContainText('An array is words at addresses 4 bytes apart');
   await expect(section(page).getByText('Solved', { exact: true })).toBeVisible();
+  await expect(solutions.getByRole('listitem')).toHaveText([/^Yours20 instructions$/, /\d+ instructions$/]);
+  await expect(solutions.locator('pre')).toHaveCount(0);
+  await solutions.getByRole('button').click();
+  await expect(solutions.locator('pre')).toContainText('$a0');
 
   await section(page).getByRole('link', { name: 'All challenges' }).click();
   await expect(row).toContainText('Solved, 20 instructions');
@@ -83,6 +90,95 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await section(page).getByRole('link', { name: 'How long is a text' }).click(); // the next one
   await expect(page.getByRole('region', { name: 'Challenge: How long is a text' })).toBeVisible();
   await expect(programs(page).locator('option:checked')).toHaveText('string-length.s');
+});
+
+for (const [screen, width, height] of [['a laptop', 1440, 900], ['a phone', 390, 800], ['a low window', 1280, 450]] as const) {
+  test(`the result of a check is in sight on ${screen}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, '/?challenge=sum-array');
+    const says = section(page).getByRole('status'), check = section(page).getByRole('button', { name: 'Check' });
+    await replace(page, RIGHT);
+    await check.click();
+    await expect(says).toHaveText('All 2 tests passed.');
+    if (screen === 'a laptop') await expect(section(page).getByRole('listitem').filter({ hasText: /^Yours/ })).toBeInViewport({ ratio: 1 });
+    await replace(page, WRONG); // it is marked as solved, and now it fails
+    await check.click();
+    await expect(says).toHaveText('1 of 2 tests passed. “an empty array” failed.');
+    // Where the section scrolls by itself, the test and the way to a hint come into view; elsewhere the sentence says it
+    if (screen === 'a laptop') {
+      await expect(section(page).getByText('$s0 is 99, expected 0.')).toBeInViewport({ ratio: 1 });
+      await expect(section(page).getByRole('button', { name: 'Show a hint' })).toBeInViewport({ ratio: 1 });
+    } else {
+      await expect(says).toBeInViewport({ ratio: 1 });
+      expect((await says.boundingBox())!.height).toBeGreaterThan(15);
+    }
+  });
+}
+
+test('a result is saved as a file, which opens with its challenge', async ({ page }) => {
+  await open(page, '/?challenge=sum-array');
+  const save = section(page).getByRole('button', { name: 'Save result' });
+  await expect(save).toHaveCount(0);
+  await replace(page, WRONG);
+  await section(page).getByRole('button', { name: 'Check' }).click();
+  await expect(section(page).getByRole('status')).toContainText('1 of 2 tests passed.');
+  const [file] = await Promise.all([page.waitForEvent('download'), save.click()]);
+  expect(file.suggestedFilename()).toBe('sum-array.s');
+  const saved = readFileSync(await file.path(), 'utf8');
+  expect(saved).toMatch(/\n# --- Opcodile result 1\n# challenge: mips32\/sum-array, version 1\n# checked: 1 of 2 tests passed; \d+ instructions\n$/);
+  await replace(page, RIGHT);
+  await expect(save).toHaveCount(0); // the results are about another program now
+
+  const choose = async (name: string, content: string) => {
+    await page.getByRole('button', { name: 'Program menu' }).click();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: 'Open a file…' }).click()]);
+    await chooser.setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(content) });
+  };
+  await choose('from-home.s', saved);
+  await expect(programs(page).locator('option:checked')).toHaveText('from-home.s');
+  await expect(section(page)).toContainText('Sum an array');
+  expect((await kept(page))?.source).toBe(WRONG);
+  await expect(programs(page).locator('optgroup[label="Open programs"] option').filter({ hasText: 'sum-array.s' })).toHaveCount(1); // what was there
+  await choose('plain.s', MINE);
+  await expect(programs(page).locator('option:checked')).toHaveText('plain.s');
+  await expect(section(page)).toHaveCount(0);
+});
+
+test('a challenge from a file is opened, solved, found again and removed', async ({ page }) => {
+  await open(page, '/practice');
+  const files = page.getByRole('list', { name: 'Challenges from files' }), alert = page.getByRole('main').getByRole('alert');
+  await expect(files).toHaveCount(0);
+  await chooseChallenge(page, challengeFile().replace('$a0" = 21', '$a9" = 21'));
+  await expect(alert).toHaveText(/^week-3\.toml cannot be opened as a challenge: test 'a small number', registers: there is no general register '\$a9'\.$/);
+  await expect(files).toHaveCount(0);
+
+  await chooseChallenge(page, challengeFile());
+  await expect(page).toHaveURL((url) => url.pathname === '/');
+  await expect(page.getByRole('region', { name: 'Challenge: Twice as much' })).toContainText('Week 3');
+  await expect(text(page)).toContainText('Leave twice that number');
+  await replace(page, '.text\naddu $s0, $a0, $a0\n');
+  await section(page).getByRole('button', { name: 'Check' }).click();
+  await expect(section(page).getByRole('status')).toHaveText('The test passed.');
+  await expect(section(page).getByText('Solved', { exact: true })).toBeVisible();
+  await expect(section(page)).toContainText('can use the same register twice');
+  await expect(section(page)).not.toContainText('Solutions');
+  const [file] = await Promise.all([page.waitForEvent('download'), section(page).getByRole('button', { name: 'Save result' }).click()]);
+  expect(readFileSync(await file.path(), 'utf8')).toContain('\n# challenge: mips32/cs101-week-3-double, version 1\n# checked: 1 of 1 test passed; 1 instruction\n');
+
+  // The browser keeps it, and also knows it by its address
+  await open(page, '/practice');
+  await expect(files.getByRole('listitem')).toHaveText([/^Twice as much.*Solved, 1 instruction$/]);
+  await open(page, '/?challenge=cs101-week-3-double');
+  await expect(text(page)).toContainText('addu');
+  await open(page, '/practice');
+  await files.getByRole('button', { name: 'Remove Twice as much' }).click();
+  await expect(alert).toContainText('“Twice as much” is removed. Your program cs101-week-3-double.s stays under My programs.');
+  await expect(page.getByRole('button', { name: 'Open a challenge file…' })).toBeFocused();
+  await expect(files).toHaveCount(0);
+  await expect(programs(page).locator('option:checked')).toHaveText('cs101-week-3-double.s');
+  await goTo(page, 'Code');
+  await expect(text(page)).toContainText('addu');
+  await expect(section(page)).toHaveCount(0);
 });
 
 test('a link opens a challenge beside the learner\'s programs, and says so if there is none', async ({ page }) => {
@@ -183,6 +279,15 @@ test('the settings of a challenge cannot be changed while the machine holds it',
   await expect(status(page)).toHaveText(/step 1$/);
   await expect(says).toHaveCount(0);
   await expect(page.getByLabel('Size')).toBeEnabled();
+});
+
+test('Memory shows the cache of a challenge, also if it is smaller than those to choose from', async ({ page }) => {
+  await open(page, '/?challenge=by-rows');
+  await expect(section(page)).toContainText('20 cycles for each miss in the data cache of 256 bytes');
+  await page.keyboard.press('F10');
+  await expect(status(page)).toHaveText(/ · step 1$/);
+  await goTo(page, 'Memory');
+  for (const [field, value] of [['Size', '256 B'], ['Block', '16 B'], ['Ways', 'direct-mapped']]) await expect(page.getByLabel(field).locator('option:checked')).toHaveText(value);
 });
 
 test('the section folds and its tests open with the keyboard, and both stay so on the way back', async ({ page }) => {

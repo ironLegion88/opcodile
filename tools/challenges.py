@@ -3,43 +3,72 @@
 
     python tools/challenges.py gen              rewrite the generated files
     python tools/challenges.py check            every rule of docs/spec/challenge-v1.md; exit 1 if one is broken
-    python tools/challenges.py try ID FILE      what the page would say about a program, test by test
+    python tools/challenges.py try ID FILE      what the page would say about a program, test by test; ID can be the
+                                                challenge.toml of a challenge of your own
+    python tools/challenges.py grade FOLDER     check every program in a folder, as handed in by a class
 
 For each instruction set gen writes frontend/src/isa/<isa>/challenges.generated.ts, with what each solution costs.
 check fails if a solution does not pass or is slow, if a starter passes already, if a wrong-*.s does not fail the test
 that its first comment names ("# fails: an empty array"), or if a generated file is out of date.
 
+grade looks for .s and .asm files in the folder and the folders in it. A file that the page saved says at its end which
+challenge it is for; for others, and for a challenge of your own, there is --challenge ID or --challenge my-challenge.toml.
+What a file says about its own result is not read. --csv FILE writes a table for a spreadsheet. Exit 1 if a file could not
+be graded.
+
 Needs Python 3.11 or later, for tomllib, and nothing else.
 """
 import argparse
+import codecs
+import csv
 import json
 import logging
 import re
 import sys
-import tomllib
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.challenge import ID, STOP_AFTER, Challenge, ChallengeError, Program  # noqa: E402
+from backend.challenge import GOALS, ID, STOP_AFTER, Challenge, ChallengeError, Program, parse  # noqa: E402
 
 logging.disable(logging.ERROR)      # the simulator logs the mistakes that wrong programs are there to make
 CHALLENGES = ROOT / "challenges"
 FAILS = re.compile(r"\bfails: *(.+?) *$")
+# What the Practice page knows. Only a challenge that is published has to keep to it, not one that somebody grades with
+KNOWN = {"topic": ("Basics", "Procedures & stack", "Memory & cache", "Pipeline", "Floating point", "Console I/O"),
+         "level": ("Start here", "Core", "Deeper")}
 
-
-def load_toml(path):
-    try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as e:
-        hint = " A table in { } has to stand on one line: write data.numbers = [...] instead." if "inline table" in str(e).lower() else ""
-        raise ChallengeError(f"{e}.{hint}") from None
+PROGRAMS = (".s", ".asm")
+LARGEST = 1_000_000             # bytes; no program that somebody wrote is that long
+# The comments that the page puts at the end of a program that it saves (docs/spec/challenge-v1.md, "Saved programs")
+RESULT = re.compile(r"\s*(\S+)\s+--- Opcodile result [0-9]+\s*")
+SAVED_FOR = re.compile(rf"challenge: *([a-z0-9]+)/({ID.pattern}), *version ([0-9]+)")
+COLUMNS = ("file", "challenge", "solved", "tests passed", "tests", "instructions", "cycles", "stalls", "message", "note")
 
 
 def text(path):
-    return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    """A file that an author of challenges wrote. Editors on Windows put a mark at the beginning."""
+    try:
+        return path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        raise ChallengeError(f"{path.name} is not UTF-8: save it with that encoding") from None
+
+
+def load_toml(path):
+    return parse(text(path))
+
+
+def program_text(path):
+    """A learner's program as the page opens it: older editors on Windows do not write UTF-8."""
+    raw = path.read_bytes()
+    try:
+        source = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        source = raw.decode("cp1252", errors="replace")
+    return source.replace("\r\n", "\n").replace("\r", "\n")
 
 
 class Entry:
@@ -51,6 +80,13 @@ class Entry:
         for key, name in (("id", folder.name), ("isa", folder.parent.name)):
             if self.challenge.data[key] != name:
                 raise ChallengeError(f"{key}: must be {name!r}, as the folder is called")
+        for key, known in KNOWN.items():
+            if self.challenge.data[key] not in known:
+                raise ChallengeError(f"{key}: must be one of {', '.join(known)}")
+        if "starter" in self.challenge.data:
+            raise ChallengeError("starter: here it is the file starter.s")
+        if not self.challenge.solutions:
+            raise ChallengeError("the challenge: solution must be there")
         files = ["starter.s", *(s["file"] for s in self.challenge.solutions)]
         for file in files:
             if not (folder / file).is_file():
@@ -59,6 +95,7 @@ class Entry:
         for path in sorted(folder.iterdir()):
             if path.name not in known and not re.fullmatch(r"wrong-[a-z0-9-]+\.s", path.name):
                 raise ChallengeError(f"{path.name} is no file of a challenge; an unused solution needs a [[solution]]")
+            text(path)
 
     def results(self, source, then=None):
         """What each test says about a program, perhaps with more lines behind its last instruction."""
@@ -101,10 +138,10 @@ class Entry:
     def generated(self):
         """What the pages get: the challenge as it is written, and what its files say and cost."""
         challenge = self.challenge
-        shown = next((g["test"] for g in challenge.goals), challenge.tests[0]["name"])
-        n = [t["name"] for t in challenge.tests].index(shown)
-        costs = [Program(challenge, text(self.folder / s["file"])).check(n)["costs"] for s in challenge.solutions]
-        return {"spec": challenge.data, "timing": challenge.timing, "starter": text(self.folder / "starter.s"), "costs": costs}
+        sources = [text(self.folder / s["file"]) for s in challenge.solutions]
+        return {"spec": challenge.data, "timing": challenge.timing, "starter": text(self.folder / "starter.s"),
+                "costs": [Program(challenge, source).check(challenge.measured)["costs"] for source in sources],
+                "solutions": [None if s.get("show") == "never" else source for s, source in zip(challenge.solutions, sources)]}
 
 
 def read_sets(path, ids):
@@ -217,17 +254,156 @@ def cmd_check(args):
 
 
 def cmd_try(args):
-    isa, _, name = args.id.rpartition("/")
     try:
-        entry = Entry(CHALLENGES / (isa or "mips32") / name)
-        results = entry.results(text(Path(args.file)))
-    except (ChallengeError, OSError) as e:
+        challenge = named_challenge(args.id)
+        program = Program(challenge, program_text(Path(args.file)))
+    except (NotGraded, ChallengeError, OSError) as e:
         print(e, file=sys.stderr)
         return 2
-    for test, result in zip(entry.challenge.tests, results):
-        passed = result["status"] == "passed"
+    results = [program.check(n) for n in range(len(challenge.tests))]
+    for test, result in zip(challenge.tests, results):
+        passed, costs = result["status"] == "passed", result["costs"]
         print(f"{'passed' if passed else 'FAILED'}  {test['name']}" + ("" if passed else f": {result['message']}"))
+        if costs:
+            print("        " + ", ".join(f"{costs[what]:,} {what if costs[what] != 1 else what[:-1]}" for what in (GOALS if challenge.timing else ("instructions",))))
     return 0 if all(r["status"] == "passed" for r in results) else 1
+
+
+class NotGraded(Exception):
+    """Why a file could not be graded."""
+
+
+def saved_for(source):
+    """(instruction set, id, version) of the challenge that a program was saved for, or None if it does not say so."""
+    lines = source.split("\n")
+    found = [(n, m[1]) for n, m in enumerate(map(RESULT.fullmatch, lines)) if m]
+    if found:
+        start, sign = found[-1]
+        for line in lines[start + 1:]:
+            if not line.lstrip().startswith(sign):
+                break
+            m = SAVED_FOR.match(line.lstrip()[len(sign):].strip())
+            if m:
+                return m[1], m[2], int(m[3])
+    return None
+
+
+def read_program(path):
+    if path.suffix.lower() not in PROGRAMS:
+        raise NotGraded(f"only {' and '.join(PROGRAMS)} files are programs")
+    if path.stat().st_size > LARGEST:
+        raise NotGraded("the file is too large for a program")
+    source = program_text(path)
+    if "\0" in source:
+        raise NotGraded("the file is no plain text")
+    return source
+
+
+def known_challenge(isa, name):
+    folder = CHALLENGES / isa / name
+    if not (folder / "challenge.toml").is_file():
+        raise NotGraded(f"there is no challenge {isa}/{name} here")
+    return Entry(folder).challenge
+
+
+def named_challenge(name):
+    """The challenge that somebody names on the command line: by its id, or by the challenge.toml of one of their own."""
+    if name.lower().endswith(".toml"):
+        return Challenge(load_toml(Path(name)))
+    isa, _, name = name.rpartition("/")
+    return known_challenge(isa or "mips32", name)
+
+
+def grade(path, given, known):
+    """The row of the table for one file. given is the challenge for all files, or None; known keeps those that were read."""
+    source = read_program(path)
+    said, note = saved_for(source), ""
+    if given:
+        challenge = given
+    elif said:
+        if said[:2] not in known:
+            known[said[:2]] = known_challenge(*said[:2])
+        challenge = known[said[:2]]
+    else:
+        raise NotGraded("the file does not say which challenge it is for: use --challenge")
+    name = f"{challenge.isa.id}/{challenge.id}"
+    if said and "/".join(said[:2]) != name:
+        note = f"saved for {'/'.join(said[:2])}"
+    elif said and said[2] != challenge.data["version"]:
+        note = f"saved for version {said[2]}, checked with version {challenge.data['version']}"
+
+    # As on the page: after a program that cannot run, or that does not end, the other tests are not tried
+    program, results = Program(challenge, source), []
+    for n in range(len(challenge.tests)):
+        results.append(program.check(n))
+        if results[-1]["status"] == "not-built" or (results[-1]["costs"] or {"instructions": 0})["instructions"] > challenge.stop_after:
+            break
+    passed = sum(r["status"] == "passed" for r in results)
+    failed = next(((t["name"], r["message"]) for t, r in zip(challenge.tests, results) if r["status"] != "passed"), None)
+    measured = challenge.measured
+    costs = (results[measured]["costs"] if measured < len(results) else None) or {}
+    return {"file": "", "challenge": name, "solved": "no" if failed else "yes", "tests passed": passed, "tests": len(challenge.tests),
+            "instructions": costs.get("instructions", ""), "cycles": costs.get("cycles", "") if challenge.timing else "",
+            "stalls": costs.get("stalls", "") if challenge.timing else "", "message": f"{failed[0]}: {failed[1]}" if failed else "", "note": note}
+
+
+def plain(value):
+    """Text from a file that somebody handed in, or its name, with the characters written out that a terminal acts on."""
+    if not isinstance(value, str):
+        return value
+    return "".join(c.encode("unicode_escape").decode() if unicodedata.category(c) in ("Cc", "Cs") else c for c in value)
+
+
+def cell(value):
+    """Text from a file that somebody handed in must not be a formula in a spreadsheet."""
+    return f"'{value}" if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+
+def cmd_grade(args):
+    folder, table = Path(args.folder), Path(args.csv) if args.csv else None
+    try:
+        if not folder.is_dir():
+            raise NotGraded(f"{folder} is no folder")
+        if table and table.suffix.lower() in PROGRAMS:
+            raise NotGraded(f"{table} has the name of a program, so nothing is written: give another name, like results.csv")
+        if table and table.is_file() and table.stat().st_size and not table.read_bytes().removeprefix(codecs.BOM_UTF8).startswith(b"file,challenge,"):
+            raise NotGraded(f"{table} is there already and is no table of results, so nothing is written: give another name")
+        given = named_challenge(args.challenge) if args.challenge else None
+        # The mark tells Excel that it is UTF-8. An earlier table stays until there is a new one
+        out = table.open("a", encoding="utf-8-sig", newline="") if table else None
+    except (NotGraded, ChallengeError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 2
+
+    rows, known = [], {}
+    for path in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
+        # What systems put beside the files of people, and the table itself
+        if any(part.startswith(".") or part == "__MACOSX" for part in path.relative_to(folder).parts) or (table and path.samefile(table)):
+            continue
+        try:
+            row = grade(path, given, known)
+        except (NotGraded, ChallengeError, OSError) as e:
+            row = {"note": f"not graded: {e}"}
+        except Exception as e:      # one program that breaks the simulator must not keep the others from being graded
+            row = {"note": f"not graded: the simulator failed with {type(e).__name__}: {e}"}
+        row = {k: plain(v) for k, v in (row | {"file": path.relative_to(folder).as_posix()}).items()}
+        rows.append(row)
+        if "solved" in row:
+            print(f"{'solved' if row['solved'] == 'yes' else 'NOT   '}  {row['file']}  {row['challenge']}, {row['tests passed']} of {row['tests']} tests"
+                  + "".join(f"\n        {x}" for x in (row["message"], row["note"]) if x))
+        else:
+            print(f"?       {row['file']}\n        {row['note']}")
+    if out:
+        with out:
+            out.seek(0)
+            out.truncate()
+            writer = csv.DictWriter(out, COLUMNS, restval="")
+            writer.writeheader()
+            writer.writerows({k: cell(v) for k, v in row.items()} for row in rows)
+    graded = [r for r in rows if "solved" in r]
+    solved = sum(r["solved"] == "yes" for r in graded)
+    print(f"{len(graded)} programs graded: {solved} solved, {len(graded) - solved} not. {len(rows) - len(graded)} files not graded")
+    return 0 if graded and len(graded) == len(rows) else 1
 
 
 def main(argv=None):
@@ -240,7 +416,13 @@ def main(argv=None):
         if name == "try":
             command.add_argument("id")
             command.add_argument("file")
+    command = commands.add_parser("grade", help="check every program in a folder")
+    command.set_defaults(run=cmd_grade)
+    command.add_argument("folder")
+    command.add_argument("--challenge", metavar="ID", help="the challenge of all files, also as a challenge.toml of your own")
+    command.add_argument("--csv", metavar="FILE", help="write a table for a spreadsheet")
     args = parser.parse_args(argv)
+    sys.stdout.reconfigure(errors="backslashreplace")       # a name in another script must not stop the command
     return args.run(args)
 
 

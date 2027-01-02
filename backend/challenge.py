@@ -1,7 +1,7 @@
 # backend/challenge.py
 """Challenges: tasks whose solutions the simulator checks (docs/spec/challenge-v1.md).
 
-    challenge = Challenge(data)             # data as in a challenge.toml; raises ChallengeError if it breaks a rule
+    challenge = Challenge(parse(text))      # the text of a challenge.toml; raises ChallengeError if it breaks a rule
     program = Program(challenge, source)
     for n in range(len(challenge.tests)):
         result = program.check(n)           # a dict: status, message, line, expected, actual, costs, goals
@@ -32,8 +32,8 @@ _FILE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.s")
 _BLOCK = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 _ADDRESS = re.compile(rf"@({_BLOCK.pattern})(?:\+([0-9]+))?")
 
-REQUIRED = {"format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test", "solution"}
-OPTIONAL = {"hints", "guide", "routine", "stop_after", "timing", "goal"}
+REQUIRED = {"format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test"}
+OPTIONAL = {"hints", "guide", "routine", "stop_after", "timing", "goal", "solution", "starter"}
 TEST_KEYS = {"name", "hidden", "data", "labels", "registers", "args", "input",
              "returns", "registers_after", "data_after", "labels_after", "output"}
 RESULTS = ("returns", "registers_after", "data_after", "labels_after", "output")
@@ -97,6 +97,22 @@ def _whole(where, value, low, high):
     _require(_is_int(value) and low <= value <= high, where, f"must be a whole number from {low} to {high}")
 
 
+def parse(text):
+    """What the text of a TOML file says. Raises ChallengeError if it is no TOML."""
+    try:
+        import tomllib
+    except ImportError:             # only the development server runs with an older Python
+        raise ChallengeError("reading a challenge needs Python 3.11 or later") from None
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        at = re.search(r"at line ([0-9]+)", str(e))
+        line = text.split("\n")[int(at[1]) - 1] if at else ""
+        broken = "inline table" in str(e).lower() or line.count("{") > line.count("}")
+        hint = " A table in { } has to stand on one line: write data.numbers = [...] instead." if broken else ""
+        raise ChallengeError(f"{e}.{hint}") from None
+
+
 class Challenge:
     """A checked challenge.toml, as a dict or as the page sends it."""
 
@@ -113,7 +129,7 @@ class Challenge:
             _require(paragraph.count("`") % 2 == 0, "brief", "a paragraph has a backquote without its partner")
         if "hints" in data:
             _texts("hints", data["hints"])
-        for key in ("guide", "routine"):
+        for key in ("guide", "routine", "starter"):
             if key in data:
                 _text(key, data[key])
         _whole("stop_after", data.get("stop_after", STOP_AFTER), 1, STOP_AFTER)
@@ -137,7 +153,10 @@ class Challenge:
         self.goals = self._list("goal", data["goal"]) if "goal" in data else []
         for goal in self.goals:
             self._read_goal(f"goal {goal['name']!r}", goal)
-        self.solutions = self._list("solution", data["solution"])
+        # The number of the test whose costs are shown: that of the first goal, or else the first
+        self.measured = [t["name"] for t in self.tests].index(self.goals[0]["test"]) if self.goals else 0
+        # One is required of a challenge that is published, which tools/challenges.py sees to, but not to grade with
+        self.solutions = self._list("solution", data["solution"]) if "solution" in data else []
         for solution in self.solutions:
             where = f"solution {solution['name']!r}"
             _keys(where, solution, ("name", "file"), ("about", "show"))
@@ -579,8 +598,10 @@ class Program:
         if at < named and isinstance(value, str):
             text = have[:named].split(b"\0")[0].decode("latin-1")
             # Where the texts are the same as far as they go, the zero at the end is what is missing
-            missing = " There is no zero at its end." if text.startswith(value) else ""
-            raise _Failed(f'`{name}` is "{text}", expected "{value}".{missing}', line, value, text)
+            missing = " There is no zero at its end." if value and text.startswith(value) else ""
+            # What nobody wrote as a text, such as the bytes before the program wrote any, cannot be read as one
+            if missing or all(c in "\t\n\r" or " " <= c <= "~" for c in text):
+                raise _Failed(f'`{name}` is "{text}", expected "{value}".{missing}', line, value, text)
         words = not isinstance(value if at < named else first_value, (dict, str))
         at, size = (at // 4 * 4, 4) if words else (at, 1)
         place = f"`{name}`" + (f"+{at}" if at else "")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.challenge import STOP_AFTER, Challenge, ChallengeError, Program
+from backend.challenge import STOP_AFTER, Challenge, ChallengeError, Program, parse
 from backend.isa import module
 
 ISA = module("mips32")
@@ -182,12 +182,15 @@ def test_memory_that_differs():
 
 
 def test_texts_that_differ():
-    def copy(source, room=8):
-        return said(task({"data": {"to": {"space": room}}, "registers": {"$a0": "@to"}, "data_after": {"to": "ab"}}), source)
+    def copy(source, room=8, expected="ab"):
+        return said(task({"data": {"to": {"space": room}}, "registers": {"$a0": "@to"}, "data_after": {"to": expected}}), source)
 
     a, b = "li $t0, 97\nsb $t0, 0($a0)\n", "li $t0, 98\nsb $t0, 1($a0)\n"
     assert copy(a + b + "sb $zero, 2($a0)")[0] == "passed"
     assert copy(a + b) == ("failed", '`to` is "ab\u00aa", expected "ab". There is no zero at its end.', None)
+    assert copy("") == ("failed", "The byte at `to` is 170, expected 97.", None)      # no text was ever there
+    assert copy("", expected="") == ("failed", "The byte at `to` is 170, expected 0.", None)
+    assert copy(a, expected="") == ("failed", '`to` is "a", expected "".', 2)
     assert copy(a + "sb $t0, 1($a0)\nsb $zero, 2($a0)") == ("failed", '`to` is "aa", expected "ab".', 3)
     assert copy(a + b + "sb $zero, 2($a0)\nsb $zero, 7($a0)") == (
         "failed", "The byte at `to`+7 is 0, expected 170. The task does not say that this changes, so it must stay as it was.", 6)
@@ -385,8 +388,23 @@ def test_bad_challenges(key, value, message):
     assert message in broken(lambda data: data.update({key: value}))
 
 
+def test_the_start_of_a_challenge_in_one_file():
+    assert task({"output": ""}, starter=".text\n").data["starter"] == ".text\n"
+    assert broken(lambda data: data.update(starter=" ")) == "starter: must be a text that is not empty"
+
+
+def test_the_text_of_a_file():
+    pytest.importorskip("tomllib")
+    assert parse('a = 1\r\n[[b]]\nc = "é"') == {"a": 1, "b": [{"c": "é"}]}
+    with pytest.raises(ChallengeError, match="line 2"):
+        parse("a = 1\nb = \nc = 2")
+    for table in ("{ numbers = [1],\n  more = 2 }", "{\n  numbers = [1] }", "{ numbers = [1]\n}"):
+        with pytest.raises(ChallengeError, match=r"write data.numbers = \[...\] instead"):
+            parse(f"a = 1\r\ndata = {table}")
+
+
 def test_keys_that_must_be_there():
-    for key in ("format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test", "solution"):
+    for key in ("format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test"):
         assert broken(lambda data: data.pop(key)) == f"the challenge: {key} must be there"
 
 
@@ -447,7 +465,9 @@ def test_the_examples_in_the_specification():
     """Each challenge in it is read, and passes with the program that follows it."""
     tomllib = pytest.importorskip("tomllib")
     blocks = re.findall(r"^```(toml|asm)\n(.*?)^```$", SPEC.read_text(encoding="utf-8"), re.S | re.M)
-    examples = [(Challenge(tomllib.loads(a[1])), b[1]) for a, b in zip(blocks, blocks[1:]) if a[0] == "toml" and b[0] == "asm"]
+    examples = [(Challenge(tomllib.loads(a[1])), b[1]) for a, b in zip(blocks, blocks[1:]) if a[0] == "toml" and b[0] == "asm" and "starter" not in a[1]]
+    own, = [Challenge(tomllib.loads(source)) for kind, source in blocks if kind == "toml" and "starter" in source]
+    assert said(own, own.data["starter"] + "addu $s0, $a0, $a0")[0] == "passed" and said(own, own.data["starter"])[0] == "failed"
     assert len(examples) == 2
     for challenge, source in examples:
         program = Program(challenge, source)

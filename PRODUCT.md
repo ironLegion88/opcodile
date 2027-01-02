@@ -55,7 +55,7 @@ Capabilities today (`README.md` lists them in full):
 - Coprocessor 0 (`Status`, `Cause`, `EPC`, `BadVAddr`) and Coprocessor 1 (32 floating-point registers, single and double precision).
 - Configurable L1 instruction and data caches (size, block size, associativity, write policy) and PC breakpoints.
 - Workspace modes: Code (editor and debugger), Datapath, Memory, Profile, Convert and Learn.
-- Practice, a list of short tasks with tests: the simulator checks the learner's program and shows what each test expected, and the learner can step through a test that failed.
+- Practice, a list of short tasks with tests: the simulator checks the learner's program and shows what each test expected, and the learner can step through a test that failed. An instructor can give out a challenge of their own as a file, which the page opens and keeps.
 - An instruction limit on every run.
 
 Planned in `docs/requirements_specifications.md` and not built yet:

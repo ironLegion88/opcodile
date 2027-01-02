@@ -60,7 +60,7 @@ challenges/mips32/double/
     wrong-sign.s                  optional: a program that must fail
 ```
 
-The first line of a `wrong-*.s` is a comment that names the test it fails: `# fails: a negative number`. Write one for each mistake that you expect. It shows that your tests catch it.
+All of them are UTF-8. The first line of a `wrong-*.s` is a comment that names the test it fails: `# fails: a negative number`. Write one for each mistake that you expect. It shows that your tests catch it.
 
 `sets.toml`:
 
@@ -76,7 +76,7 @@ challenges = ["double"]
 
 Each challenge is in exactly one set.
 
-`python tools/challenges.py try double my-program.s` says what the page would say about a program. `python tools/challenges.py check` checks every rule on this page, and `gen` writes the file that the pages read. Both need Python 3.11 or later and nothing else.
+`python tools/challenges.py try double my-program.s` says what the page would say about a program, and what each test costs. `python tools/challenges.py check` checks every rule on this page, and `gen` writes the file that the pages read. Both need Python 3.11 or later and nothing else.
 
 ## The task
 
@@ -92,17 +92,47 @@ Each challenge is in exactly one set.
 | `teaches` | required | the one idea, in one sentence. Learners see it after solving |
 | `brief` | required | the task: paragraphs, lines that begin with `- `, and code in backquotes. Nothing else is markup |
 | `hints` | | a list of texts, from general to specific |
-| `guide` | | the id of a guide on the Learn page |
+| `guide` | | the id of a guide on the Learn page: `calls` (procedure calls and the stack), `stepping`, `console` or `figure` (the datapath figure) |
 | `routine` | | a label. Every test then calls it. Without it, every test runs the program from its start |
 | `stop_after` | | the instructions after which a test is stopped, 20,000 or fewer |
-| `[timing]` | | the machine that cycles are counted on, with the keys of the simulator's configuration. What you leave out has its default |
+| `starter` | | only in [a file of your own](#a-file-of-your-own): what the learner begins with. In this repository it is `starter.s` |
+| `[timing]` | | the machine that cycles are counted on: see [The machine](#the-machine) |
 | `[[test]]` | required | one or more, the simplest first |
 | `[[goal]]` | | limits on what a test may cost |
-| `[[solution]]` | required | one or more: `file`, `name`, and optionally `about`, a text, and `show = "never"` if the page may show what it costs but not its text |
+| `[[solution]]` | required | one or more: `file`, `name`, and optionally `about`, a text, and `show = "never"` if the page may show what it costs but not its text. Learners see them after solving, with what each costs in the test of the first goal, or else in the first test |
 
 A key that is not on this page is an error.
 
 **Solved** means that everything the file asks for is met. In version 1 that is every test and every goal.
+
+### The machine
+
+`[timing]` describes the pipeline and the caches, as the settings on the pages do. What you leave out has its default.
+
+| Key | Values | Default |
+|---|---|---|
+| `forwarding` | `true` or `false` | `true` |
+| `predictor` | `"not-taken"`, `"taken"`, `"1bit"` or `"2bit"` | `"not-taken"` |
+| `branch_stage` | the stage that decides branches: `"ID"`, `"EX"` or `"MEM"` | `"ID"` |
+| `ex_cycles` | `multiply` and `divide`: the cycles that integer multiplications and divisions take, 1 to 100 | 1 and 1 |
+| `l1d`, `l1i` | the data cache and the instruction cache, each a table with the keys below | |
+
+| Key of a cache | Values | Default |
+|---|---|---|
+| `size` | bytes, a power of two from 4 to 262,144 | 4096 |
+| `block` | bytes, a power of two from 4 | 16 |
+| `assoc` | the ways, 1 to 256; 1 is a direct-mapped cache | 2 |
+| `replacement` | `"lru"`, `"fifo"` or `"random"` | `"lru"` |
+| `miss_penalty` | the cycles that a miss takes, 0 to 1000 | 0 |
+| `write_policy` | only for `l1d`: `"write-back"` or `"write-through"` | `"write-back"` |
+
+```toml
+[timing]
+branch_stage = "EX"
+l1d = { size = 256, assoc = 1, miss_penalty = 20 }
+```
+
+With a miss penalty of 0, misses are counted and cost nothing.
 
 ## A test
 
@@ -149,7 +179,7 @@ Every test needs at least one key of the second table.
 
 ## A goal
 
-`name`, the name of a `test`, and one or more of `instructions`, `cycles` and `stalls`, each the most that the test may take. `cycles` and `stalls` need `[timing]`.
+`try` says what your solution costs; leave some room above that, for programs that solve the task in another way. A goal has a `name`, the name of a `test`, and one or more of `instructions`, `cycles` and `stalls`, each the most that the test may take. `cycles` and `stalls` need `[timing]`.
 
 ```toml
 format = 1
@@ -195,6 +225,63 @@ pair:
 ```
 
 There is no goal on cycles per instruction, because adding useless instructions lowers it.
+
+## A file of your own
+
+A challenge that only your learners should get needs no folder and no copy of this repository for them. It is one file, in the format of this page, and its name ends with `.toml`:
+
+```toml
+format = 1
+id = "cs101-week-3-double"
+version = 1
+isa = "mips32"
+title = "Twice as much"
+topic = "Week 3"
+level = "Core"
+teaches = "An instruction can use the same register twice."
+brief = "`$a0` holds a number. Leave twice that number in `$s0`."
+starter = '''
+# $a0: a number
+# Leave twice that number in $s0
+.text
+
+'''
+
+[[test]]
+name = "a small number"
+registers = { "$a0" = 21 }
+registers_after = { "$s0" = 42 }
+```
+
+Learners open it with "Open a challenge file…" on the Practice page, or with "Open a file…" in the program menu. The browser keeps it until they remove it, and it works like the challenges of the site.
+
+- **`id`** is the name of the challenge in the browser and in the files that are handed in. Begin it with the name of your course: a second file with the same id takes the place of the first one, and one of the site's own ids is refused.
+- **`version`**: raise it when you change a test or a goal, and hand the file out again. The learner's program stays.
+- **`topic` and `level`** can be any text here.
+- **`starter`** can be left out. Then learners begin with an empty program.
+- **Leave `[[solution]]` out.** The page does not show it, but anybody can read the file, also the values of a `hidden` test. To grade with tests that nobody knows, keep a second file with the same `id` and more tests, and give that one to `grade`.
+
+`python tools/challenges.py try my-challenge.toml my-program.s` says what the page would say.
+
+## Saved programs
+
+"Save result" on the page writes the learner's program as it is, and behind its last line, so that line numbers stay right, what the check said about it:
+
+```asm
+# --- Opcodile result 1
+# challenge: mips32/sum-array, version 1
+# checked: 2 of 2 tests passed; 17 instructions
+```
+
+The `#` is the comment sign of the instruction set. The last line that says `Opcodile result` and a number begins the block, and the comment lines right after it belong to it. A reader takes only `challenge:` from it, with the instruction set, the id and the version, and ignores lines that it does not know. When the page opens such a file, it takes these three lines away and leaves every other.
+
+The file proves nothing: anybody can edit it. So whoever grades it checks the program again:
+
+```
+python tools/challenges.py grade FOLDER --csv results.csv
+```
+
+This checks every `.s` and `.asm` file in the folder and in the folders in it, in the same way as the page. `--challenge sum-array` says which challenge the files are for, if they do not say so themselves or if it has to be this one; `--challenge my-challenge.toml` takes [a file of your own](#a-file-of-your-own). `--csv` writes over an earlier table of results, and over no other file.
 
 ## What `check` refuses
 

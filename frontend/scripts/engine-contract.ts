@@ -252,6 +252,26 @@ export const contract: { name: string; check: (make: () => Engine, quiet: number
     },
   },
   {
+    name: 'a challenge is read from its file, and changes nothing',
+    check: async (make) => {
+      const client = new Client(make());
+      const { engine } = client;
+      await client.open(PROGRAMS.endless);
+      await engine.run();
+      const { solution: _, test, ...keys } = DOUBLE;
+      const text = [...Object.entries(keys).map(([key, value]) => `${key} = ${JSON.stringify(value)}`), 'starter = "double:"',
+        '[timing]', 'branch_stage = "EX"', ...test.flatMap((t) => ['[[test]]', `name = "${t.name}"`, `args = [${t.args}]`, `returns = ${t.returns}`])].join('\n');
+      const { challenge, timing } = await engine.readChallenge(text);
+      assert.deepEqual(challenge, { ...keys, test, starter: 'double:', timing: { branch_stage: 'EX' } });
+      assert.deepEqual([timing?.branch_stage, timing?.forwarding, timing?.l1d.size], ['EX', true, 4096]);
+      assert.equal((await engine.check(ADD_FOUR, challenge, 0)).status, 'passed');
+      assert.match((await refusal(engine.readChallenge(text.replace('teaches', 'teach')), 'refused')).message, /teaches must be there/);
+      assert.match((await refusal(engine.readChallenge('id = \n'), 'refused')).message, /line 1/);
+      assert.equal((await engine.state()).state, 'running');
+      engine.dispose();
+    },
+  },
+  {
     name: 'a test is stepped through and run, and types its input',
     check: async (make, quiet) => {
       const client = new Client(make());

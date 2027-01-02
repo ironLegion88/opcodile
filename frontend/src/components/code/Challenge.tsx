@@ -4,10 +4,13 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { challengeOf, isaOf } from '@/isa';
-import type { ChallengeEntry } from '@/isa/challenge';
-import { costText, goalLines, machineText, messageParts, RESULT, testLines, verdict } from '@/lib/challenge';
+import { nameOf, type ChallengeEntry, type Costs } from '@/isa/challenge';
+import { costText, goalLines, machineText, measuredTest, messageParts, RESULT, testLines, verdict } from '@/lib/challenge';
+import { downloadProgram } from '@/lib/download';
 import type { TestResult } from '@/lib/engine';
-import { useStudio } from '@/lib/store';
+import { withResult } from '@/lib/saved-file';
+import Sideways from '@/components/ui/Sideways';
+import { challengeIn, useStudio } from '@/lib/store';
 import ChallengeLink from './ChallengeLink';
 
 const BUTTON = 'h-8 px-3 rounded-lg border border-edge bg-sheet text-[12.5px] text-ink hover:border-ink-3 hover:bg-paper';
@@ -31,7 +34,7 @@ function Brief({ text }: { text: string }) {
         return (
           <Fragment key={i}>
             {words && <p className="m-0"><Marked text={words} /></p>}
-            {items.length > 0 && <ul className="m-0 pl-5 list-disc">{items.map((item) => <li key={item}><Marked text={item.slice(2)} /></li>)}</ul>}
+            {items.length > 0 && <ul className="m-0 pl-5 list-disc">{items.map((item, n) => <li key={n}><Marked text={item.slice(2)} /></li>)}</ul>}
           </Fragment>
         );
       })}
@@ -74,7 +77,7 @@ function Test({ entry: { spec, timing }, at, result, open, toggle }: TestProps) 
               <Values label="Given" lines={given} />
               <Values label="Typed" lines={typed} />
               <Values label="Expected" lines={expected} />
-              {printed !== null && <Values label="Printed" lines={printed.replace(/\n$/, '').split('\n')} />}
+              {printed !== null && <Values label="Expected output" lines={printed.replace(/\n$/, '').split('\n')} />}
               <Values label="Goal" lines={goalLines(spec, test)} />
             </dl>
           )}
@@ -85,6 +88,49 @@ function Test({ entry: { spec, timing }, at, result, open, toggle }: TestProps) 
         </div>
       )}
     </li>
+  );
+}
+
+/** The solutions that come with a challenge, for who has solved it: what each costs, below what their own does, and its text. */
+function Solutions({ entry: { spec, timing, costs, solutions }, own }: { entry: ChallengeEntry; own: Costs | undefined }) {
+  const [open, setOpen] = useState<readonly number[]>([]);
+  const row = (name: string, cost: Costs) => (
+    <>
+      <span className="flex-1 min-w-0 text-ink">{name}</span>
+      <span className="shrink-0 mono text-[12px] leading-[19px] text-ink-2">{costText(cost, timing !== null)}</span>
+    </>
+  );
+  const ROW = 'w-full min-h-9 py-1.5 flex items-start gap-x-2 text-left text-[13px]';
+  return (
+    <div className="flex flex-col">
+      <p id="solutions-h" className="m-0 mb-1.5 text-[12.5px] text-ink-2">Solutions, and what they cost in the test “{spec.test[measuredTest(spec)].name}”</p>
+      <ul aria-labelledby="solutions-h" className="m-0 p-0 list-none border-y border-rule">
+        {own && <li data-own className={`${ROW} pl-[22px]`}>{row('Yours', own)}</li>}
+        {spec.solution?.map(({ file, name, about }, i) => {
+          const source = solutions[i], shown = open.includes(i);
+          return (
+            <li key={file} className="border-t border-rule first:border-t-0">
+              {source === null && !about ? <div className={`${ROW} pl-[22px]`}>{row(name, costs[i])}</div> : (
+                <button onClick={() => setOpen(shown ? open.filter((o) => o !== i) : [...open, i])} aria-expanded={shown} className={`${ROW} hover:bg-figure rounded`}>
+                  <ChevronRight size={14} aria-hidden="true" className={`mt-[3px] shrink-0 text-ink-3 ${shown ? 'rotate-90' : ''}`} />
+                  {row(name, costs[i])}
+                </button>
+              )}
+              {shown && (
+                <div className="pl-[22px] pb-3 flex flex-col gap-2">
+                  {about && <p className="m-0 text-[13.5px] text-ink"><Marked text={about} /></p>}
+                  {source !== null && (
+                    <div className="min-w-0 p-3 rounded-lg border border-rule bg-sheet">
+                      <Sideways label={`Program: ${name}`} rest="the program"><pre className="m-0 w-max mono text-[12.5px] leading-[1.6] text-ink">{source.trimEnd()}</pre></Sideways>
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -100,7 +146,7 @@ function nextOf(name: string): ChallengeEntry | null {
  * height with the editor, so that it scrolls by itself.
  */
 export default function Challenge({ beside }: { beside: boolean }) {
-  const name = useStudio((s) => s.challenge), doc = useStudio((s) => s.doc), entry = name === null ? null : challengeOf(name);
+  const name = useStudio((s) => s.challenge), doc = useStudio((s) => s.doc), entry = useStudio((s) => (s.challenge === null ? null : challengeIn(s, s.challenge)));
   return entry && <Section key={doc} name={name!} entry={entry} beside={beside} />;
 }
 
@@ -127,12 +173,14 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
   useEffect(() => {
     if (run === seen.current) return;
     seen.current = run;
-    const el = body.current, to = el?.querySelector<HTMLElement>(failed < 0 ? '[data-solved]' : `[data-test="${failed}"]`);
-    if (run === null || !beside || !el || !to) return;
+    // From the test that failed to the way to a hint, or from the idea to what the program costs
+    const el = body.current, find = (what: string) => el?.querySelector<HTMLElement>(what);
+    const from = find(failed < 0 ? '[data-solved]' : `[data-test="${failed}"]`), to = find(failed < 0 ? '[data-own]' : '[data-hint]') ?? from;
+    if (run === null || !beside || !el || !from || !to) return;
     // No further than it must, so that as much of the task as can be stays in view
-    const end = to.offsetTop + Math.min(to.offsetHeight, el.clientHeight - 24) + 12;
+    const end = Math.min(to.offsetTop + to.offsetHeight, from.offsetTop + el.clientHeight - 24) + 12;
     if (end > el.scrollTop + el.clientHeight) el.scrollTop = end - el.clientHeight;
-    else if (to.offsetTop < el.scrollTop) el.scrollTop = to.offsetTop - 12;
+    else if (from.offsetTop < el.scrollTop) el.scrollTop = from.offsetTop - 12;
   }, [run, failed, beside]);
 
   const said = run === null ? null : verdict(spec, results);
@@ -148,7 +196,10 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
         <span className="flex-1" />
         <button onClick={running ? undefined : () => void check()} aria-disabled={running || undefined} className={`${BUTTON} shrink-0 font-semibold px-4 aria-disabled:opacity-50`}>Check</button>
       </div>
-      <p role="status" className={folded && (running || said) ? 'm-0 pl-4 sm:pl-12 pr-4 pb-2.5 text-[13px] text-ink-2' : 'sr-only'}>{running ? 'Checking…' : said}</p>
+      <div className="shrink-0 pl-4 sm:pl-12 pr-4 text-[13px] text-ink-2">
+        {/* Where the section scrolls by itself, it scrolls to the result; elsewhere that can be off the screen */}
+        <p role="status" className={`m-0 pb-2.5 empty:pb-0 ${beside && !folded ? '[@media(min-height:500px)]:sr-only' : ''}`}>{running ? 'Checking…' : said}</p>
+      </div>
       {!folded && (
         <div ref={body} className={`relative pl-4 sm:pl-12 pr-4 pb-4 flex flex-col gap-3 ${beside ? 'min-h-0 overflow-y-auto short:overflow-visible' : ''}`}>
           <Brief text={spec.brief} />
@@ -158,14 +209,6 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
             {guide && <Link href={`/learn#${guide.id}`}>Guide: {guide.title}</Link>}
             <Link href="/practice">All challenges</Link>
           </p>
-          {solved && (
-            <div data-solved className="flex flex-col gap-1 border-t border-rule pt-3">
-              <p className={`m-0 ${PROSE}`}><Marked text={spec.teaches} /></p>
-              {next && (
-                <p className="m-0 text-[13px]">Next: <ChallengeLink name={`${next.spec.isa}/${next.spec.id}`}>{next.spec.title}</ChallengeLink></p>
-              )}
-            </div>
-          )}
           <div className="flex flex-col">
             {edited && !running && <p className="m-0 mb-1.5 text-[12.5px] text-ink-2">You have changed the program since this check.</p>}
             <ol aria-label="Tests" className="m-0 p-0 list-none border-y border-rule">
@@ -174,13 +217,29 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
           </div>
           {hints > 0 && (
             <ol aria-label="Hints" className={`m-0 pl-5 list-decimal flex flex-col gap-1 ${PROSE}`}>
-              {allHints.slice(0, hints).map((hint, i) => <li key={hint} tabIndex={-1} ref={(el) => { if (el && asked.current === i) { asked.current = null; el.focus(); } }}><Marked text={hint} /></li>)}
+              {allHints.slice(0, hints).map((hint, i) => <li key={i} tabIndex={-1} ref={(el) => { if (el && asked.current === i) { asked.current = null; el.focus(); } }}><Marked text={hint} /></li>)}
             </ol>
           )}
-          <div className="flex flex-wrap gap-2 empty:hidden">
-            {(run !== null || hints > 0) && hints < allHints.length && <button onClick={() => { asked.current = hints; showHint(); }} className={BUTTON}>{hints ? `Next hint (${hints + 1} of ${allHints.length})` : 'Show a hint'}</button>}
-            {own && <button onClick={() => { head.current?.focus(); startAgain(); }} className={BUTTON}>Start over</button>}
-          </div>
+          {(run === null ? hints > 0 : failed >= 0) && hints < allHints.length && (
+            <button data-hint onClick={() => { asked.current = hints; showHint(); }} className={`${BUTTON} self-start`}>{hints ? `Next hint (${hints + 1} of ${allHints.length})` : 'Show a hint'}</button>
+          )}
+          {solved && (
+            <div data-solved className="flex flex-col gap-1">
+              <p className={`m-0 ${PROSE}`}><Marked text={spec.teaches} /></p>
+              {next && (
+                <p className="m-0 text-[13px]">Next: <ChallengeLink name={nameOf(next.spec)}>{next.spec.title}</ChallengeLink></p>
+              )}
+            </div>
+          )}
+          {/* What was measured with another version of the tests is not to be compared */}
+          {solved && spec.solution && <Solutions entry={entry} own={(solved.version ?? spec.version) < spec.version ? undefined : solved.costs} />}
+          {run !== null && !edited && results.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button onClick={() => { const { fileName, source } = useStudio.getState(); downloadProgram(fileName, withResult(source, entry, results)); }} className={BUTTON}>Save result</button>
+              <span className="flex-1 min-w-[200px] text-[12.5px] text-ink-2">A file to hand in: your program, and what this check said about it. Anyone can edit it, so it proves nothing by itself.</span>
+            </div>
+          )}
+          {own && <button onClick={() => { head.current?.focus(); startAgain(); }} className={`${BUTTON} self-start`}>Start over</button>}
         </div>
       )}
     </section>
