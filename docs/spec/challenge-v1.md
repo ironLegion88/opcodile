@@ -95,6 +95,7 @@ Each challenge is in exactly one set.
 | `guide` | | the id of a guide on the Learn page: `calls` (procedure calls and the stack), `stepping`, `console` or `figure` (the datapath figure) |
 | `routine` | | a label. Every test then calls it. Without it, every test runs the program from its start |
 | `stop_after` | | the instructions after which a test is stopped, 20,000 or fewer |
+| `starter` | | only in [a file of your own](#a-file-of-your-own): what the learner begins with. In this repository it is `starter.s` |
 | `[timing]` | | the machine that cycles are counted on: see [The machine](#the-machine) |
 | `[[test]]` | required | one or more, the simplest first |
 | `[[goal]]` | | limits on what a test may cost |
@@ -225,6 +226,43 @@ pair:
 
 There is no goal on cycles per instruction, because adding useless instructions lowers it.
 
+## A file of your own
+
+A challenge that only your learners should get needs no folder and no copy of this repository for them. It is one file, in the format of this page, and its name ends with `.toml`:
+
+```toml
+format = 1
+id = "cs101-week-3-double"
+version = 1
+isa = "mips32"
+title = "Twice as much"
+topic = "Week 3"
+level = "Core"
+teaches = "An instruction can use the same register twice."
+brief = "`$a0` holds a number. Leave twice that number in `$s0`."
+starter = '''
+# $a0: a number
+# Leave twice that number in $s0
+.text
+
+'''
+
+[[test]]
+name = "a small number"
+registers = { "$a0" = 21 }
+registers_after = { "$s0" = 42 }
+```
+
+Learners open it with "Open a challenge file…" on the Practice page, or with "Open a file…" in the program menu. The browser keeps it until they remove it, and it works like the challenges of the site.
+
+- **`id`** is the name of the challenge in the browser and in the files that are handed in. Begin it with the name of your course: a second file with the same id takes the place of the first one, and one of the site's own ids is refused.
+- **`version`**: raise it when you change a test or a goal, and hand the file out again. The learner's program stays.
+- **`topic` and `level`** can be any text here.
+- **`starter`** can be left out. Then learners begin with an empty program.
+- **Leave `[[solution]]` out.** The page does not show it, but anybody can read the file, also the values of a `hidden` test. To grade with tests that nobody knows, keep a second file with the same `id` and more tests, and give that one to `grade`.
+
+`python tools/challenges.py try my-challenge.toml my-program.s` says what the page would say.
+
 ## Saved programs
 
 "Save result" on the page writes the learner's program as it is, and behind its last line, so that line numbers stay right, what the check said about it:
@@ -243,7 +281,7 @@ The file proves nothing: anybody can edit it. So whoever grades it checks the pr
 python tools/challenges.py grade FOLDER --csv results.csv
 ```
 
-This checks every `.s` and `.asm` file in the folder and in the folders in it, in the same way as the page. `--challenge sum-array` says which challenge the files are for, if they do not say so themselves or if it has to be this one; `--challenge my-challenge.toml` takes one of your own, which needs no folder and no `[[solution]]`, and may have any `topic` and `level`. `--csv` writes over an earlier table of results, and over no other file.
+This checks every `.s` and `.asm` file in the folder and in the folders in it, in the same way as the page. `--challenge sum-array` says which challenge the files are for, if they do not say so themselves or if it has to be this one; `--challenge my-challenge.toml` takes [a file of your own](#a-file-of-your-own). `--csv` writes over an earlier table of results, and over no other file.
 
 ## What `check` refuses
 

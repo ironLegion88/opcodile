@@ -363,6 +363,8 @@ Learn filters its examples by topic with a row of toggle buttons that wraps: 32p
 ### Lists of Programs to Open
 Learn's examples and the challenges of Practice are one kind of list: numbered in the source, between two 2px ink rules, a 1px rule under each entry. An entry has its title (sans 700, 18px), a line of metadata in ink-3, a sentence in the serif where there is one, and on the right the primary button that opens it. On a phone, Learn's wide "Open in Code" goes below, while Practice's short "Open" stays beside the title. How far the learner is with a challenge stands in words under that button, or under the metadata on a phone: "Solved, 17 instructions" with an ink tick, "Started", or nothing. Learn links to Practice from a line between two 1px rules, above its examples.
 
+Challenges that came from files stand below the site's own, under a heading of their own: the same list without numbers, each with an underlined "Remove" in ink-2 after its topic and level. The list is there only when it has an entry. The sheet button "Open a challenge file…" closes the section. On Code such a challenge looks like any other.
+
 ### Challenge Section
 The task of the program in the editor, as a labelled region on paper, closed by a 1px rule.
 - **Head:** one row that stays while the rest scrolls: a ghost icon button that folds the section, the title (sans 700, 16px) with an ink tick and "Solved" beside it, and Check. Check is a sheet button, because the filled ones on Code are Run and Send. Below it a sentence says what the last check found, where the section is folded or does not scroll by itself (below 1024px, and in windows less than 500px high). Elsewhere the section scrolls to the result.

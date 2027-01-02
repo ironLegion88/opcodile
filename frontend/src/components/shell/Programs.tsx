@@ -118,7 +118,7 @@ function ProgramMenu() {
       <input ref={file} type="file" hidden onChange={({ target }) => { const chosen = target.files?.[0]; target.value = ''; if (chosen) void useStudio.getState().openFile(chosen); }} />
       <dialog ref={dialog} aria-labelledby="delete-all-h" className={`${DIALOG} max-w-[440px]`}>
         <h2 id="delete-all-h" className="m-0 text-[17px] font-bold">Delete all programs and reset all challenges?</h2>
-        <p className="mt-2 mb-4 text-[14px] text-ink-2">All programs that you have written or changed here are deleted, with their earlier versions, and every challenge counts as not solved again. This holds for the whole browser, also for its other tabs, and nobody can bring it back. The examples and your settings stay.</p>
+        <p className="mt-2 mb-4 text-[14px] text-ink-2">All programs that you have written or changed here are deleted, with their earlier versions. Every challenge counts as not solved again, and those that you opened from files are removed. This holds for the whole browser, also for its other tabs, and nobody can bring it back. The examples and your settings stay.</p>
         <form method="dialog" className="flex flex-wrap justify-end gap-2">
           <button autoFocus className={DIALOG_BUTTON}>Keep everything</button>
           <button onClick={() => void useStudio.getState().removeAll()} className="h-9 px-3 rounded-lg border border-correction bg-sheet text-[13px] font-semibold text-correction hover:bg-correction-tint">Delete and reset</button>

@@ -1,5 +1,5 @@
 import { challengeOf, isaOf } from '@/isa';
-import type { ChallengeEntry } from '@/isa/challenge';
+import { nameOf, type ChallengeEntry } from '@/isa/challenge';
 import { costText, measuredTest } from './challenge';
 import type { TestResult } from './engine/types';
 import { withLf } from './format';
@@ -22,7 +22,7 @@ export function withResult(source: string, { spec, timing }: ChallengeEntry, res
   return [
     source.replace(/\n$/, ''),
     `${comment} --- Opcodile result 1`,
-    `${comment} challenge: ${spec.isa}/${spec.id}, version ${spec.version}`,
+    `${comment} challenge: ${nameOf(spec)}, version ${spec.version}`,
     `${comment} checked: ${passed} of ${tests} ${tests === 1 ? 'test' : 'tests'} passed${costs ? `; ${costText(costs, timing !== null)}` : ''}`,
     '',
   ].join('\n');
@@ -31,22 +31,26 @@ export function withResult(source: string, { spec, timing }: ChallengeEntry, res
 /**
  * The program in a file without the lines that the page wrote behind it, and the name of its challenge. Every other line
  * stays, also a comment between them or a note on one of them: somebody has written it. So do all of them if this page does
- * not have the challenge.
+ * not have the challenge, which `known` says.
  */
-export function withoutResult(text: string): { source: string; challenge: string | null } {
+export function withoutResult(text: string, known: (challenge: string) => boolean = (name) => challengeOf(name) !== null): { source: string; challenge: string | null } {
   const source = withLf(text), lines = source.split('\n'), mark = lines.findLastIndex((l) => MARK.test(l));
   if (mark < 0) return { source, challenge: null };
   const sign = MARK.exec(lines[mark])![1], others = lines.findIndex((l, i) => i > mark && !l.trimStart().startsWith(sign));
   const said = lines.slice(mark + 1, others < 0 ? undefined : others).map((l) => l.trimStart().slice(sign.length).trim());
   const challenge = said.map((l) => FOR.exec(l)?.[1]).find(Boolean) ?? null;
-  if (challenge === null || !challengeOf(challenge)) return { source, challenge };
+  if (challenge === null || !known(challenge)) return { source, challenge };
   const ours = [mark, ...WRITTEN.map((what) => said.findIndex((l) => what.test(l))).filter((at) => at >= 0).map((at) => mark + 1 + at)];
   return { source: lines.filter((_, i) => !ours.includes(i)).join('\n'), challenge };
 }
 
-/** The text in a file, or null if it holds something else. Older editors on Windows do not write UTF-8. */
+/** The text in a file, or null if it is not UTF-8. */
+export function utf8In(bytes: ArrayBuffer): string | null {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return null; }
+}
+
+/** The program in a file, or null if it holds something else. Older editors on Windows do not write UTF-8. */
 export function textIn(bytes: ArrayBuffer): string | null {
-  let text;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-1252').decode(bytes); }
+  const text = utf8In(bytes) ?? new TextDecoder('windows-1252').decode(bytes);
   return text.includes('\0') ? null : text;
 }

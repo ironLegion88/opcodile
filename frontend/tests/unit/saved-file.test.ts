@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { challengeOf } from '@/isa';
 import type { TestResult } from '@/lib/engine/types';
-import { textIn, withoutResult, withResult } from '@/lib/saved-file';
+import { textIn, utf8In, withoutResult, withResult } from '@/lib/saved-file';
 
 const sum = challengeOf('mips32/sum-array')!, timed = challengeOf('mips32/no-stalls')!;
 const result = (status: TestResult['status'], instructions = 17, cycles = 30): TestResult =>
@@ -71,10 +71,16 @@ describe('a file that is opened', () => {
     for (const talk of ['# See the Opcodile result 1\nnop\n', '# --- Opcodile result 1\n# of what I did\n']) expect(withoutResult(talk)).toEqual({ source: talk, challenge: null });
   });
 
+  it('can be for a challenge that only the caller has', () => {
+    const own = SAVED.replace('sum-array', 'week-3');
+    expect(withoutResult(own, (name) => name === 'mips32/week-3')).toEqual({ source: SOURCE, challenge: 'mips32/week-3' });
+  });
+
   it('can be of an older editor, but must be text', () => {
     const bytes = (...b: number[]) => new Uint8Array(b).buffer;
     expect(textIn(bytes(0xEF, 0xBB, 0xBF, 0x61, 0xC3, 0xA9))).toBe('aé');
     expect(textIn(bytes(0x61, 0xE9))).toBe('aé');
+    expect([utf8In(bytes(0xEF, 0xBB, 0xBF, 0x61, 0xC3, 0xA9)), utf8In(bytes(0x61, 0xE9))]).toEqual(['aé', null]);
     expect(textIn(bytes(0x50, 0x4B, 3, 4, 0))).toBeNull();
     expect(textIn(bytes(0xFF, 0xFE, 0x61, 0))).toBeNull(); // UTF-16
   });

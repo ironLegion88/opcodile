@@ -18,7 +18,7 @@ import logging
 import threading
 import uuid
 
-from backend.challenge import Challenge, ChallengeError, NotBuilt, Program
+from backend.challenge import Challenge, ChallengeError, NotBuilt, Program, parse
 from backend.isa import DEFAULT, module
 from backend.isa.base import MAX_STEPS, LoadError
 from backend.random_streams import SEED_MAX, SEED_MIN
@@ -105,7 +105,7 @@ class Session:
         "pause": "during pause request", "input": "providing input", "reset": "during simulation reset",
         "state": "getting simulator state", "breakpoints": "setting breakpoints", "memory": "reading memory",
         "pipeline": "reading the pipeline", "config": "updating config", "get_config": "reading config",
-        "check": "checking a program", "load_test": "loading a test",
+        "check": "checking a program", "load_test": "loading a test", "read_challenge": "reading a challenge",
     }
 
     def _state(self, state=None):
@@ -292,6 +292,21 @@ class Session:
 
     # --- Challenges ---
 
+    def _is_for_here(self, challenge):
+        if challenge.isa is not self.simulator.isa:
+            raise BadRequest(f"This challenge is for {challenge.isa.name}, and this simulator is for {self.simulator.isa.name}.")
+
+    def _read_challenge(self, data):
+        """What the text of a challenge.toml says, and the whole configuration that it counts cycles on, or None."""
+        if not data or not isinstance(data.get("text"), str):
+            raise BadRequest("'text' must be text.")
+        try:
+            challenge = Challenge(parse(data["text"]))
+        except ChallengeError as e:
+            raise BadRequest(str(e)) from None
+        self._is_for_here(challenge)
+        return 200, {"challenge": challenge.data, "timing": challenge.timing}
+
     def _test(self, data):
         """The learner's program, ready for the tests of a challenge, and the number of one of them."""
         if not data or not isinstance(data.get("source"), str):
@@ -300,8 +315,7 @@ class Session:
             challenge = Challenge(data.get("challenge"))
         except ChallengeError as e:
             raise BadRequest(f"This challenge cannot be used. {e}") from None
-        if challenge.isa is not self.simulator.isa:
-            raise BadRequest(f"This challenge is for {challenge.isa.name}, and this simulator is for {self.simulator.isa.name}.")
+        self._is_for_here(challenge)
         n = data.get("test")
         if type(n) is not int or not 0 <= n < len(challenge.tests):
             raise BadRequest(f"'test' must be a whole number from 0 to {len(challenge.tests) - 1}.")
@@ -347,7 +361,7 @@ class Session:
         "assemble": _assemble, "disassemble": _disassemble, "load": _load, "step": _step, "step_back": _step_back,
         "run": _run, "pause": _pause, "input": _input, "reset": _reset, "state": _get_state,
         "breakpoints": _breakpoints, "memory": _memory, "pipeline": _pipeline, "config": _config, "get_config": _get_config,
-        "check": _check, "load_test": _load_test,
+        "check": _check, "load_test": _load_test, "read_challenge": _read_challenge,
     }
 
     # --- Runs ---

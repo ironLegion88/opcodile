@@ -1,12 +1,14 @@
 import { challengeOf, isaOf } from '@/isa';
-import type { ChallengeEntry, Costs } from '@/isa/challenge';
+import { nameOf, type ChallengeEntry, type ChallengeSpec, type Costs } from '@/isa/challenge';
 import { withLf } from './format';
+import type { SimConfig } from './types';
 
 // The programs that the browser keeps, and the rules for them. It knows nothing of React, the editor or the simulator.
 //
 // A document is one program with a name. It exists until it is deleted, whether or not a tab shows it. An example or an
 // empty program that nobody has changed is not a document yet: the layout remembers that it is open, and the site has its text.
 // The same goes for what a challenge starts with. That a challenge is solved is kept apart from its draft, and outlasts it.
+// A challenge that the learner opened from a file is kept there too, as the simulator read it: the site does not have it.
 //
 // Above all, no text that somebody typed is lost silently. So a document that another browser tab has changed is never
 // overwritten, and one that the browser does not take stays here and is reported.
@@ -20,7 +22,7 @@ export type Origin =
   | { kind: 'example'; id: string }
   /** Opened from the computer. */
   | { kind: 'file' }
-  /** `id` is that of `challengeOf`. */
+  /** `id` is that of `nameOf`. */
   | { kind: 'challenge'; id: string };
 
 export interface Doc {
@@ -85,7 +87,7 @@ export interface Removed { doc: Doc; versions: Version[]; solution?: { version?:
 
 const DOC = 'opcodile.doc.v1.';
 const VERSIONS = 'opcodile.versions.v1.';
-/** For each challenge, whether it is solved. Another release can keep more there. */
+/** For each challenge, whether it is solved, and if it came from a file, what that says (`file`). Another release can keep more there. */
 const CHALLENGE = 'opcodile.challenge.v1.';
 const IMPORTED = 'opcodile.imported.v1';
 const LAYOUT = 'opcodile.layout.v1';
@@ -94,7 +96,7 @@ const CLEARED = 'opcodile.cleared.v1';
 /** Where earlier releases kept the replaced program and the one in the editor. The last one is opened last, and so is in front. */
 const BEFORE = ['mips-studio.replaced.v1', 'mips-studio.source.v1'];
 
-/** Whether an entry of the storage is a program or a solved challenge, or says that all were deleted; null stands for all entries, when they go together. */
+/** Whether an entry of the storage is a program, a solved challenge or one from a file, or says that all were deleted; null stands for all entries, when they go together. */
 export const isProgramKey = (key: string | null) => key === null || key === CLEARED || key.startsWith(DOC) || key.startsWith(CHALLENGE);
 
 /** The id of the draft for a challenge. After a conflict of two browser tabs there can be another one, which has only the origin. */
@@ -120,6 +122,14 @@ const isCosts = (v: unknown): v is Costs => isFields(v) && [v.instructions, v.cy
 const solvedIn = ({ solved, version, source, costs }: Fields): Solved | null => (solved !== true ? null : {
   ...(typeof version === 'number' && { version }), ...(typeof source === 'string' && { source }), ...(isCosts(costs) && { costs }),
 });
+/** A challenge from a file, as it is stored under its name; null if there is none, or none that this page can read. */
+const fromFile = (name: string, file: unknown): ChallengeEntry | null => {
+  if (!isFields(file) || !isFields(file.spec) || typeof file.starter !== 'string') return null;
+  const spec = file.spec as unknown as ChallengeSpec;
+  if (spec.format !== 1 || !Array.isArray(spec.test) || !spec.test.length || nameOf(spec) !== name) return null;
+  try { isaOf(spec.isa); } catch { return null; }
+  return { spec, timing: isFields(file.timing) ? file.timing as unknown as SimConfig : null, starter: file.starter, costs: [], solutions: [] };
+};
 const sameLines = (a: number[], b: number[]) => a.join() === b.join();
 
 /** Always of the same length, so that a document does not stop fitting by chance. */
@@ -148,12 +158,12 @@ function freeName(name: string, taken: Set<string>): string {
   }
 }
 
-/** The site's own text of a program that nobody has changed; null if this release does not have it. */
-function siteText({ isa: id, origin }: Pick<Doc, 'isa' | 'origin'>): string | null {
+/** The text of a program that nobody has changed; null if this release does not have it. `here` finds a challenge. */
+function textAsItCame({ isa: id, origin }: Pick<Doc, 'isa' | 'origin'>, here: (challenge: string) => ChallengeEntry | null): string | null {
   let isa;
   try { isa = isaOf(id); } catch { return null; }
   if (origin.kind === 'new') return isa.newFile;
-  if (origin.kind === 'challenge') return challengeOf(origin.id)?.starter ?? null;
+  if (origin.kind === 'challenge') return here(origin.id)?.starter ?? null;
   return origin.kind === 'example' ? isa.examples.find((e) => e.id === origin.id)?.source ?? null : null;
 }
 
@@ -193,6 +203,13 @@ export type Documents = ReturnType<typeof openDocuments>;
 export function openDocuments(local: Storage | null = storageOf('localStorage'), session: Storage | null = storageOf('sessionStorage')) {
   const held = new Map<DocId, Held>();
   let layout: Layout;
+  /** The challenges that the learner has opened from files, by their names, each with what is stored of it. */
+  const files = new Map<string, { entry: ChallengeEntry; raw: string }>();
+  /** Those that the browser has not taken, so that only this page knows of them. */
+  const unsavedFiles = new Set<string>();
+  /** A challenge by its name. One from a file was there before this site had another of that name. */
+  const challengeHere = (name: string): ChallengeEntry | null => files.get(name)?.entry ?? challengeOf(name);
+  const siteText = (program: Pick<Doc, 'isa' | 'origin'>) => textAsItCame(program, challengeHere);
 
   // ---- Reading and writing. A browser can refuse each of these.
 
@@ -348,7 +365,9 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
   const look = (id: DocId): Held | null => {
     const here = held.get(id);
     if (here) return here;
-    const unchanged = unchangedOf(id), doc = unchanged ? { ...unchanged, source: siteText(unchanged)!, rev: '', changed: 0 } : readable(id);
+    const unchanged = unchangedOf(id), source = unchanged && siteText(unchanged);
+    if (source === null) return null; // the start of a challenge whose file was removed
+    const doc = unchanged ? { ...unchanged, source: source!, rev: '', changed: 0 } : readable(id);
     return doc && { doc, base: unchanged ? null : doc.rev, unsaved: null };
   };
   const find = (id: DocId): Held | null => {
@@ -402,6 +421,7 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
 
   /** Tries again to store what the browser did not take, as after a deletion, which makes room. */
   const saveUnsaved = (): Stored[] => {
+    for (const name of unsavedFiles) saveFile(name);
     for (const [challenge, work] of unsavedSolved) saveSolved(challenge, work);
     return unsaved().map((h) => ({ was: h.doc.id, ...save(h) }));
   };
@@ -447,7 +467,7 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
 
   /** Opens the learner's draft for a challenge, or else what it starts with. Null if this page does not have the challenge. */
   const openChallenge = (challenge: string): DocId | null => {
-    const entry = challengeOf(challenge), usual = draftOf(challenge);
+    const entry = challengeHere(challenge), usual = draftOf(challenge);
     if (!entry) return null;
     adopt();
     const id = held.has(usual) || readable(usual) ? usual : list().find((d) => isFor(d, challenge))?.id ?? usual;
@@ -480,7 +500,7 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     if (same && show(same.id)) return same.id;
     if (challenge === null) return add({ name, source, origin: { kind: 'file' } }).id;
     const taken = list().some((d) => isFor(d, challenge));
-    return add({ name, source, isa: challengeOf(challenge)!.spec.isa, origin: { kind: 'challenge', id: challenge } }, taken ? random() : draftOf(challenge)).id;
+    return add({ name, source, isa: challengeHere(challenge)!.spec.isa, origin: { kind: 'challenge', id: challenge } }, taken ? random() : draftOf(challenge)).id;
   };
 
   // ---- Solved challenges
@@ -517,6 +537,39 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     const now = solvedOf(challenge);
     if (now && now.source === undefined && now.version === version) saveSolved(challenge, { ...now, source });
   };
+
+  // ---- Challenges from files
+
+  const saveFile = (name: string) => {
+    const { spec, timing, starter } = files.get(name)!.entry;
+    const result = store(CHALLENGE + name, JSON.stringify({ ...entryOf(name), file: { spec, timing, starter } }));
+    if (result === 'saved') unsavedFiles.delete(name); else unsavedFiles.add(name);
+    return result;
+  };
+
+  /** Keeps a challenge from a file, in the place of an earlier one with its name. What the learner has done for that one stays. */
+  const keepChallenge = ({ spec, timing, starter }: Pick<ChallengeEntry, 'spec' | 'timing' | 'starter'>) => {
+    const name = nameOf(spec), before = files.get(name), raw = JSON.stringify({ spec, timing, starter });
+    if (before?.raw !== raw) files.set(name, { entry: { spec, timing, starter, costs: [], solutions: [] }, raw });
+    return { before: before?.entry ?? null, changed: before !== undefined && before.raw !== raw, saved: saveFile(name) };
+  };
+
+  /** Reads them again, and says which ones are others now or are gone. */
+  const readFiles = (): string[] => {
+    const there = new Map(idsUnder(CHALLENGE).flatMap((name) => {
+      const { file } = entryOf(name), entry = fromFile(name, file);
+      return entry ? [[name, { entry, raw: JSON.stringify(file) }] as const] : [];
+    }));
+    const changed = [...new Set([...files.keys(), ...there.keys()])].filter((name) => !unsavedFiles.has(name) && files.get(name)?.raw !== there.get(name)?.raw);
+    for (const name of changed) {
+      const now = there.get(name);
+      if (now) files.set(name, now); else files.delete(name);
+    }
+    return changed;
+  };
+
+  /** Closes what a challenge started with that is no longer here. A draft for it stays, as a program like any other. */
+  const closeStarts = () => { for (const u of layout.unchanged) if (siteText(u) === null) setLayout(without(layout, u.id), false); };
 
   // ---- What earlier releases kept
 
@@ -558,6 +611,7 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
   };
 
   const start = () => {
+    readFiles();
     const before = savedLayout(read(session, LAYOUT)) ?? savedLayout(read(local, LAYOUT));
     const first = exampleOf(isaOf().examples[0].id, isaOf().id)!;
     layout = before ?? alone(first);
@@ -574,6 +628,8 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     clearings++;
     held.clear();
     unsavedSolved.clear();
+    files.clear();
+    unsavedFiles.clear();
     imported.clear();
     setLayout(alone(emptyProgram(isaOf().id)), false);
   };
@@ -685,7 +741,7 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
      * restore() brings it back. Null, and nothing is changed, if another browser tab has changed it since this one read it.
      */
     startAgain: (id: DocId): Removed | null => {
-      const before = layout, { origin } = get(id) ?? {}, entry = origin?.kind === 'challenge' ? challengeOf(origin.id) : null;
+      const before = layout, { origin } = get(id) ?? {}, entry = origin?.kind === 'challenge' ? challengeHere(origin.id) : null;
       if (!entry || unchangedOf(id)) return null;
       const h = held.get(id), there = h?.unsaved ? stored(id) : null; // the start cannot lie over an entry of another tab's
       if (there && (there === 'damaged' || there.rev !== h!.base)) return null;
@@ -702,7 +758,7 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
       return kept;
     },
 
-    /** Deletes all programs from this browser, those of earlier releases too, and no challenge is solved any more. Settings stay. */
+    /** Deletes all programs from this browser, those of earlier releases and challenges from files too, and no challenge is solved any more. Settings stay. */
     removeAll: () => {
       for (const prefix of [DOC, VERSIONS, CHALLENGE]) for (const id of idsUnder(prefix)) erase(local, prefix + id);
       for (const key of [...BEFORE, IMPORTED, LAYOUT]) erase(local, key);
@@ -725,7 +781,25 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     versions,
     addVersion,
 
-    /** The solved challenges, each under the name that `challengeOf` takes. */
+    /** The challenges that the learner has opened from files. */
+    fromFiles: (): ChallengeEntry[] => [...files.values()].map(({ entry }) => entry),
+    keepChallenge,
+    /** Takes over what other browser tabs have made of them, and says which ones are others now or are gone. */
+    refreshChallenges: (): string[] => {
+      const changed = readFiles();
+      if (changed.length) closeStarts();
+      return changed;
+    },
+    /** Forgets what the file of a challenge said. That it is solved stays, for when the learner opens the file again. */
+    removeChallenge: (name: string) => {
+      const { file: _, ...rest } = entryOf(name);
+      if (!Object.keys(rest).length || put(local, CHALLENGE + name, JSON.stringify(rest)) !== 'saved') erase(local, CHALLENGE + name);
+      files.delete(name);
+      unsavedFiles.delete(name);
+      closeStarts();
+    },
+
+    /** The solved challenges, each under the name that `nameOf` gives. */
     solved: (): Record<string, Solved> =>
       Object.fromEntries([...new Set([...idsUnder(CHALLENGE), ...unsavedSolved.keys()])].flatMap((id) => { const s = solvedOf(id); return s ? [[id, s]] : []; })),
     era,

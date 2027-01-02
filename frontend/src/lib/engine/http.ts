@@ -1,7 +1,7 @@
 import type { Socket } from 'socket.io-client';
 import type { ChallengeSpec } from '../../isa/challenge';
 import type { AssembleResult, ConfigPatch, PipelineState, SimState } from '../types';
-import { EngineError, type DisassembleResult, type Engine, type EngineEvents, type EngineStatus, type MemoryWindow, type TestResult } from './types';
+import { EngineError, type ChallengeFile, type DisassembleResult, type Engine, type EngineEvents, type EngineStatus, type MemoryWindow, type TestResult } from './types';
 
 /** How long a run may push nothing before the server is asked for its state; it pushes about every 50 ms. */
 const PUSH_SILENCE_MS = 1500;
@@ -94,6 +94,7 @@ export class HttpEngine implements Engine {
   pipeline(cycle: number) { return this.request<PipelineState>(`/simulate/pipeline?cycle=${cycle}`); }
   memory(addr: number, words: number) { return this.request<MemoryWindow>(`/simulate/memory?addr=${addr >>> 0}&words=${words}`); }
   setConfig(c: ConfigPatch) { return this.request<SimState & { message?: string }>('/simulate/config', c); }
+  readChallenge(text: string) { return this.request<ChallengeFile>('/challenge/read', { text }); }
   check(source: string, challenge: ChallengeSpec, test: number) { return this.request<TestResult>('/challenge/check', { source, challenge, test }); }
   loadTest(source: string, challenge: ChallengeSpec, test: number) { return this.ending('/challenge/load', { source, challenge, test }); }
 

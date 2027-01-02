@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { challengeOf, isaOf } from '@/isa';
 import { EXAMPLES } from '@/isa/mips32/examples';
 import type { TestResult } from '@/lib/engine/types';
-import type { AssembleResult, SimConfig } from '@/lib/types';
+import type { AssembleResult, SimConfig, SimState } from '@/lib/types';
 import { FakeEngine, machine } from './fake-engine';
 import { FakeStorage } from './fake-storage';
 
@@ -1813,7 +1813,7 @@ describe('a file from the computer', () => {
     await app().openFile(file(`nop\n${result}`));
     expect(app()).toMatchObject({ challenge: 'mips32/sum-array', source: 'nop\n', solved: {}, notice: null }); // what a file says proves nothing
     await app().openFile(file(`nop\n${result.replace('sum-array', 'no-such')}`, 'new.s'));
-    expect(app()).toMatchObject({ challenge: null, fileName: 'new.s', notice: { kind: 'info', text: 'new.s is for the challenge “mips32/no-such”, which this page does not have.' } });
+    expect(app()).toMatchObject({ challenge: null, fileName: 'new.s', notice: { kind: 'info', text: 'new.s is for the challenge “mips32/no-such”, which this page does not have. If you have a file of that challenge, open it first.' } });
   });
 
   it('is refused if it is no program, and nothing changes', async () => {
@@ -2220,6 +2220,224 @@ describe('a challenge', () => {
     await settled();
     expect(app()).toMatchObject({ doc: draft(PLAIN), source: THREE, own: true, solved: { [PLAIN]: { source: THREE } } });
     expect(app().assembledFor).toBe(THREE);
+  });
+
+  /** A challenge as its author hands it out. The fake simulator reads JSON. */
+  const OWN = 'mips32/week-3';
+  const own = (patch: object = {}, name = 'week-3.toml') => {
+    const { solution: _, ...spec } = plain.spec;
+    return new File([JSON.stringify({ ...spec, id: 'week-3', title: 'Week 3', topic: 'Course', starter: 'begin\n', ...patch })], name);
+  };
+
+  it('opens from a file, is checked and solved, and is there when the page is opened again', async () => {
+    const { app, engine, session } = await start();
+    expect(await app().openFile(own({ solution: [{ file: 'solution.s', name: 'One' }] }))).toBe(true);
+    await settled();
+    expect(app()).toMatchObject({ doc: draft(OWN), fileName: 'week-3.s', source: 'begin\n', challenge: OWN, own: false, notice: null });
+    const { spec } = app().fromFiles[0];
+    expect(spec).toMatchObject({ id: 'week-3', topic: 'Course' });
+    for (const key of ['starter', 'solution']) expect(spec).not.toHaveProperty(key); // the simulator gets the rest with each check
+    app().setSource(THREE);
+    await app().step();
+    expect(engine.loadTest).toHaveBeenLastCalledWith(THREE, spec, 0);
+    await app().check();
+    expect(engine.check).toHaveBeenLastCalledWith(THREE, spec, 1);
+    expect(app().solved[OWN]).toMatchObject({ version: 1, source: THREE });
+
+    const again = await open({ session });
+    expect(again.app()).toMatchObject({ doc: draft(OWN), source: THREE, challenge: OWN, fromFiles: [{ spec: { title: 'Week 3' } }] });
+    expect(again.app().solved[OWN]).toBeDefined();
+    const other = await open({ search: '?challenge=week-3', session: new FakeStorage() });
+    expect(other.app().challenge).toBe(OWN);
+  });
+
+  it('begins with an empty program if its file says nothing else', async () => {
+    const { app } = await start();
+    await app().openFile(own({ starter: undefined }, 'WEEK-3.TOML'));
+    expect(app().source).toBe(isaOf().newFile);
+  });
+
+  it('is refused with the words of the simulator, and nothing changes', async () => {
+    const { app, engine, EngineError } = await start(), before = app().doc;
+    engine.readChallenge.mockRejectedValueOnce(new EngineError('refused', "test 'four': there is no key register"));
+    const bytes = (...b: number[]) => new File([new Uint8Array(b)], 'a.toml');
+    for (const [bad, why] of [
+      [own(), "week-3.toml cannot be opened as a challenge: test 'four': there is no key register."],
+      [own({ id: 'sum-array' }), 'week-3.toml has the id “sum-array”, which a challenge of this site has. Give yours another one.'],
+      [bytes(0x61, 0xE9), 'a.toml is not UTF-8. Save it with that encoding.'], [new File([' '.repeat(1_000_001)], 'b.toml'), 'b.toml is too large to be a challenge.'],
+    ] as const) {
+      expect(await app().openFile(bad)).toBe(false);
+      expect(app()).toMatchObject({ doc: before, source: THREE, fromFiles: [], notice: { kind: 'error', text: why } });
+    }
+  });
+
+  it('waits for a simulator that still starts, and says so', async () => {
+    const { app, engine } = await open({ ready: false }), read = later<Awaited<ReturnType<typeof engine.readChallenge>>>();
+    engine.readChallenge.mockReturnValueOnce(read.promise);
+    const done = app().openFile(own());
+    await quiet();
+    expect(app().notice).toMatchObject({ kind: 'info', text: 'week-3.toml opens as soon as the simulator is ready.' });
+    engine.status({ phase: 'ready', fresh: true });
+    const { starter: _, ...rest } = JSON.parse(await own().text());
+    read.resolve({ challenge: rest, timing: null });
+    expect(await done).toBe(true);
+    expect(app()).toMatchObject({ challenge: OWN, notice: null });
+  });
+
+  it('says that it did not open if the simulator is stopped before it has read it', async () => {
+    const { app, engine, EngineError } = await open({ ready: false }), read = later<Awaited<ReturnType<typeof engine.readChallenge>>>();
+    engine.readChallenge.mockReturnValueOnce(read.promise);
+    const done = app().openFile(own());
+    await quiet();
+    read.reject(new EngineError('stopped', 'The simulator was stopped.'));
+    expect(await done).toBe(false);
+    expect(app()).toMatchObject({ fromFiles: [], notice: { kind: 'error', text: 'week-3.toml was not opened, because the simulator stopped meanwhile. Open it again once the simulator is ready.' } });
+  });
+
+  it('does not come back after all work was deleted while it was read', async () => {
+    const { app, engine } = await start(), read = later<Awaited<ReturnType<typeof engine.readChallenge>>>();
+    engine.readChallenge.mockReturnValueOnce(read.promise);
+    const done = app().openFile(own());
+    await quiet();
+    await app().removeAll();
+    read.resolve({ challenge: JSON.parse(await own().text()), timing: null });
+    expect(await done).toBe(false);
+    expect(app()).toMatchObject({ challenge: null, fromFiles: [] });
+  });
+
+  it('forgets what its tests said when another version of its file is opened, here or in another browser tab', async () => {
+    for (const where of ['here', 'elsewhere'] as const) {
+      storage = new FakeStorage();
+      vi.stubGlobal('localStorage', storage);
+      const { app, engine, config, tell, mine, isLive, settingsFrom } = await start();
+      const timing = timed.timing!;
+      await app().openFile(own({ timing }));
+      app().setSource(THREE);
+      app().setTest(1);
+      await app().step();
+      await app().check();
+      app().showHint();
+      expect(config()).toEqual(timing);
+      expect(settingsFrom(app())).toBe('Week 3');
+      if (where === 'elsewhere') app().show(mine); // also what is put aside
+
+      const next = own({ version: 2, title: 'Week 3, corrected', test: [...plain.spec.test, { name: 'a third', registers_after: { $s0: 1 } }] });
+      if (where === 'here') await app().openFile(next);
+      else {
+        const key = SOLVED + OWN, stored = JSON.parse(storage.getItem(key)!), { starter, ...spec } = JSON.parse(await next.text());
+        storage.setItem(key, JSON.stringify({ ...stored, file: { spec, timing: null, starter } }));
+        tell('storage', { key });
+        await settled();
+        expect(app()).toMatchObject({ doc: mine, source: THREE });
+        app().show(draft(OWN));
+      }
+      await settled();
+      expect(app(), where).toMatchObject({ challenge: OWN, source: THREE, test: 0, checked: null, hints: 0, loaded: null });
+      expect(app().solved[OWN].version).toBe(1);
+      expect(isLive(app())).toBe(false);
+      expect(config()).toEqual(DEFAULTS);
+      if (where === 'here') expect(app().notice).toMatchObject({ kind: 'info', text: '“Week 3, corrected” has the same id as “Week 3”, “week-3”, and took its place.' });
+      await app().step();
+      expect(engine.loadTest.mock.lastCall![1].test).toHaveLength(3);
+    }
+  });
+
+  it('is not solved by a check of the version before', async () => {
+    const { app, engine } = await start(), last = later<TestResult>();
+    await app().openFile(own());
+    app().setSource(THREE);
+    engine.check.mockResolvedValueOnce(answer()).mockReturnValueOnce(last.promise);
+    const done = app().check();
+    await settled();
+    await app().openFile(own({ teaches: 'Something else.' }));
+    last.resolve(answer());
+    await done;
+    expect(app()).toMatchObject({ checked: null, solved: {} });
+  });
+
+  it('is removed, and the program for it stays', async () => {
+    const { app, config } = await start();
+    await app().openFile(own({ timing: timed.timing }));
+    app().setSource(THREE);
+    await app().step();
+    app().removeChallenge(OWN);
+    await settled();
+    expect(app()).toMatchObject({ challenge: null, source: THREE, fileName: 'week-3.s', fromFiles: [], loaded: null, notice: { text: '“Week 3” is removed. Your program week-3.s stays under My programs.' } });
+    expect(config()).toEqual(DEFAULTS);
+    expect(app().openChallenge(OWN)).toBe(false);
+    await app().step();
+    expect(app()).toMatchObject({ loaded: { challenge: null }, sim: { steps: 1 } });
+    // Here again, it runs as the challenge's test and does not go on as the program without one
+    await app().openFile(own());
+    expect(app()).toMatchObject({ challenge: OWN, source: THREE, loaded: null });
+    await app().step();
+    expect(app()).toMatchObject({ loaded: { challenge: { id: OWN, test: 0 } }, sim: { steps: 1 } });
+  });
+
+  it('is loaded as its file is now, if that changes while the simulator loads it', async () => {
+    for (const change of ['replaced', 'removed', 'removed, with another program in front'] as const) {
+      storage = new FakeStorage();
+      vi.stubGlobal('localStorage', storage);
+      const { app, engine, tell, config } = await start(), key = SOLVED + OWN, slow = later<SimState>();
+      await app().openFile(own({ timing: timed.timing }));
+      app().setSource(THREE);
+      await settled();
+      engine.loadTest.mockReturnValueOnce(slow.promise);
+      const step = app().step();
+      await settled();
+      const { file, ...rest } = JSON.parse(storage.getItem(key)!), now = { ...file, spec: { ...file.spec, teaches: 'Something else.' } };
+      if (change === 'replaced') storage.setItem(key, JSON.stringify({ ...rest, file: now })); else storage.removeItem(key);
+      tell('storage', { key });
+      if (change.endsWith('front')) app().newFile();
+      slow.resolve(machine({ state: 'loaded', config: DEFAULTS }));
+      await step;
+      await settled();
+      if (change === 'replaced') expect(engine.loadTest).toHaveBeenLastCalledWith(THREE, now.spec, 0);
+      else expect(engine.loadTest, change).toHaveBeenCalledTimes(1);
+      if (change.endsWith('front')) expect(app()).toMatchObject({ loaded: null, sim: { state: 'idle' } });
+      else expect(app(), change).toMatchObject({ source: THREE, loaded: { challenge: change === 'replaced' ? { id: OWN, test: 0 } : null }, sim: { steps: 1 } });
+      expect(config(), change).toEqual(change === 'replaced' ? timed.timing : DEFAULTS);
+    }
+  });
+
+  it('makes room for a program when it is removed', async () => {
+    const { app, mine } = await start();
+    await app().openFile(own({ brief: 'long '.repeat(1000) }));
+    app().show(mine);
+    storage.room = storage.used;
+    app().setSource(`${THREE}\n${'nop\n'.repeat(200)}`);
+    expect(app().unsaved).toHaveLength(1);
+    app().removeChallenge(OWN);
+    expect(app()).toMatchObject({ unsaved: [], notice: { text: '“Week 3” is removed.' } });
+    expect(stored(app().doc).source).toBe(app().source);
+  });
+
+  it('closes when it is removed as it starts, here or in another browser tab', async () => {
+    const a = await start(), b = await open({ session: new FakeStorage() });
+    await a.app().openFile(own());
+    b.tell('storage', { key: SOLVED + OWN });
+    expect(b.app().openChallenge(OWN)).toBe(true);
+    a.app().removeChallenge(OWN);
+    b.tell('storage', { key: SOLVED + OWN });
+    await settled();
+    for (const { app } of [a, b]) {
+      expect(app()).toMatchObject({ challenge: null, fromFiles: [] });
+      expect(app().open.map((o) => o.name)).not.toContain('week-3.s');
+    }
+  });
+
+  it('is kept for this visit if the browser has no room, and says so', async () => {
+    const { app } = await start();
+    storage.room = storage.used;
+    await app().openFile(own());
+    expect(app()).toMatchObject({ challenge: OWN, notice: { kind: 'error', text: 'This browser has no room left, so “Week 3” is gone when you close this page.' } });
+  });
+
+  it('is found by a saved result', async () => {
+    const { app } = await start();
+    await app().openFile(own());
+    await app().openFile(new File(['nop\n# --- Opcodile result 1\n# challenge: mips32/week-3, version 1\n'], 'from-home.s'));
+    expect(app()).toMatchObject({ challenge: OWN, source: 'nop\n', notice: null });
   });
 
   it('gets back a draft that was deleted from the list while it is open as it starts', async () => {

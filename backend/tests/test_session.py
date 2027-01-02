@@ -417,6 +417,47 @@ def test_a_challenge_that_makes_no_sense_is_refused(session, op, params, message
     assert message in ask(session, op, params, 400)["error"]
 
 
+OWN = """\
+format = 1
+id = "week-3"
+version = 2
+isa = "mips32"
+title = "Twice"
+topic = "Week 3"
+level = "Core"
+teaches = "Something."
+brief = "Do it."
+starter = ".text\\n"
+[timing]
+branch_stage = "EX"
+[[test]]
+name = "four"
+registers = { "$a0" = 4 }
+registers_after = { "$s0" = 8 }
+"""
+
+
+def test_a_challenge_from_its_file(session):
+    pytest.importorskip("tomllib")
+    load(session, SHORT)
+    before = ask(session, "state")
+    read = ask(session, "read_challenge", {"text": OWN})
+    assert read["timing"] == {**session.simulator.config, "branch_stage": "EX"}
+    assert read["challenge"]["starter"] == ".text\n" and read["challenge"]["timing"] == {"branch_stage": "EX"}
+    assert json.loads(json.dumps(read)) == read
+    assert ask(session, "check", task(read["challenge"], "addu $s0, $a0, $a0"))["status"] == "passed"
+    assert ask(session, "read_challenge", {"text": OWN.replace("[timing]\nbranch_stage = \"EX\"\n", "")})["timing"] is None
+    assert ask(session, "state") == before
+
+
+@pytest.mark.parametrize("params, message", [
+    (None, "'text' must be text"), ({"text": 5}, "'text' must be text"), ({"text": "id = "}, "Invalid value"),
+    ({"text": OWN.replace("teaches", "teach")}, "the challenge: teaches must be there"), ({"text": OWN + "register = 1"}, "test 'four': there is no key register")])
+def test_a_file_that_is_no_challenge_is_refused(session, params, message):
+    pytest.importorskip("tomllib")
+    assert ask(session, "read_challenge", params, 400)["error"].startswith(message)
+
+
 def test_a_program_that_cannot_run_the_test(session):
     load(session, SHORT)
     before = ask(session, "state")

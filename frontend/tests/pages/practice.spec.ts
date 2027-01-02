@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, kept, open, programs, replace, test, write } from './test';
+import { challengeFile, chooseChallenge, expect, kept, open, programs, replace, test, write } from './test';
 
 const MINE = '.text\nmain:\n  addiu $t0, $zero, 42\n';
 /** Adds up an array, and one word even if there is none. */
@@ -141,6 +141,43 @@ test('a result is saved as a file, which opens with its challenge', async ({ pag
   await expect(programs(page).locator('optgroup[label="Open programs"] option').filter({ hasText: 'sum-array.s' })).toHaveCount(1); // what was there
   await choose('plain.s', MINE);
   await expect(programs(page).locator('option:checked')).toHaveText('plain.s');
+  await expect(section(page)).toHaveCount(0);
+});
+
+test('a challenge from a file is opened, solved, found again and removed', async ({ page }) => {
+  await open(page, '/practice');
+  const files = page.getByRole('list', { name: 'Challenges from files' }), alert = page.getByRole('main').getByRole('alert');
+  await expect(files).toHaveCount(0);
+  await chooseChallenge(page, challengeFile().replace('$a0" = 21', '$a9" = 21'));
+  await expect(alert).toHaveText(/^week-3\.toml cannot be opened as a challenge: test 'a small number', registers: there is no general register '\$a9'\.$/);
+  await expect(files).toHaveCount(0);
+
+  await chooseChallenge(page, challengeFile());
+  await expect(page).toHaveURL((url) => url.pathname === '/');
+  await expect(page.getByRole('region', { name: 'Challenge: Twice as much' })).toContainText('Week 3');
+  await expect(text(page)).toContainText('Leave twice that number');
+  await replace(page, '.text\naddu $s0, $a0, $a0\n');
+  await section(page).getByRole('button', { name: 'Check' }).click();
+  await expect(section(page).getByRole('status')).toHaveText('The test passed.');
+  await expect(section(page).getByText('Solved', { exact: true })).toBeVisible();
+  await expect(section(page)).toContainText('can use the same register twice');
+  await expect(section(page)).not.toContainText('Solutions');
+  const [file] = await Promise.all([page.waitForEvent('download'), section(page).getByRole('button', { name: 'Save result' }).click()]);
+  expect(readFileSync(await file.path(), 'utf8')).toContain('\n# challenge: mips32/cs101-week-3-double, version 1\n# checked: 1 of 1 test passed; 1 instruction\n');
+
+  // The browser keeps it, and also knows it by its address
+  await open(page, '/practice');
+  await expect(files.getByRole('listitem')).toHaveText([/^Twice as much.*Solved, 1 instruction$/]);
+  await open(page, '/?challenge=cs101-week-3-double');
+  await expect(text(page)).toContainText('addu');
+  await open(page, '/practice');
+  await files.getByRole('button', { name: 'Remove Twice as much' }).click();
+  await expect(alert).toContainText('“Twice as much” is removed. Your program cs101-week-3-double.s stays under My programs.');
+  await expect(page.getByRole('button', { name: 'Open a challenge file…' })).toBeFocused();
+  await expect(files).toHaveCount(0);
+  await expect(programs(page).locator('option:checked')).toHaveText('cs101-week-3-double.s');
+  await goTo(page, 'Code');
+  await expect(text(page)).toContainText('addu');
   await expect(section(page)).toHaveCount(0);
 });
 
