@@ -19,9 +19,10 @@ import type { CacheConfig, CacheState, SimConfig } from '@/lib/types';
 
 const WORDS = 64;
 
-const SIZES = [1024, 2048, 4096, 8192, 16384].map((n) => ({ value: n, label: `${n / 1024} KiB` }));
-const BLOCKS = [4, 8, 16, 32, 64].map((n) => ({ value: n, label: `${n} B` }));
-const WAYS = [1, 2, 4, 8].map((n) => ({ value: n, label: n === 1 ? 'direct-mapped' : `${n}-way` }));
+const sizeText = (n: number) => (n < 1024 ? `${n} B` : `${n / 1024} KiB`), waysText = (n: number) => (n === 1 ? 'direct-mapped' : `${n}-way`);
+const SIZES = [1024, 2048, 4096, 8192, 16384], BLOCKS = [4, 8, 16, 32, 64], WAYS = [1, 2, 4, 8];
+/** What a field offers, and the value that it has: a challenge can set another one, such as a cache of 256 bytes. */
+const offer = (values: number[], now: number, label: (n: number) => string) => [...new Set([...values, now])].sort((a, b) => a - b).map((value) => ({ value, label: label(value) }));
 const WRITE_POLICIES = (['write-back', 'write-through'] as const).map((p) => ({ value: p, label: p }));
 /** Which block of a full set makes room for a new one, and what the page says about it. */
 const REPLACEMENT: Record<NonNullable<CacheConfig['replacement']>, { label: string; says: string }> = {
@@ -118,16 +119,16 @@ function CachePanel() {
 
       <LockedBy />
       <fieldset disabled={locked} className="m-0 p-0 border-0 min-w-0 grid grid-cols-2 gap-2 disabled:opacity-60">
-        <SelectField label="Size" value={conf.size} options={SIZES} onChange={(size) => void update({ size })} />
-        <SelectField label="Block" value={conf.block} options={BLOCKS} onChange={(block) => void update({ block })} />
-        <SelectField label="Ways" value={conf.assoc} options={WAYS} onChange={(assoc) => void update({ assoc })} />
+        <SelectField label="Size" value={conf.size} options={offer(SIZES, conf.size, sizeText)} onChange={(size) => void update({ size })} />
+        <SelectField label="Block" value={conf.block} options={offer(BLOCKS, conf.block, sizeText)} onChange={(block) => void update({ block })} />
+        <SelectField label="Ways" value={conf.assoc} options={offer(WAYS, conf.assoc, waysText)} onChange={(assoc) => void update({ assoc })} />
         {conf.replacement && <SelectField label="Replacement" value={conf.replacement} options={REPLACEMENTS} onChange={(r) => void update({ replacement: r })} />}
         {level === 'l1d' && <SelectField label="Write policy" value={cfg.l1d.write_policy} options={WRITE_POLICIES} onChange={(p) => void update({ write_policy: p })} />}
         {conf.miss_penalty !== undefined && <NumberField key={level} label="Miss penalty, in cycles" value={conf.miss_penalty} min={0} max={1000} onChange={(n) => update({ miss_penalty: n })} />}
       </fieldset>
 
       {sim.counted_with && !sameCache(sim.counted_with, cfg, level) && (
-        <p className="m-0 text-[13px] text-ink-2"><span className="font-semibold">Counted with the settings before:</span> {shown.size / 1024} KiB in blocks of {shown.block} B, {shown.assoc === 1 ? 'direct-mapped' : `${shown.assoc}-way, ${REPLACEMENT[replacement].label}`}{'write_policy' in shown && `, ${shown.write_policy}`}{shown.miss_penalty !== undefined && `, miss penalty ${shown.miss_penalty}`}. The new ones apply from the next load or reset.</p>
+        <p className="m-0 text-[13px] text-ink-2"><span className="font-semibold">Counted with the settings before:</span> {sizeText(shown.size)} in blocks of {sizeText(shown.block)}, {waysText(shown.assoc)}{shown.assoc > 1 && `, ${REPLACEMENT[replacement].label}`}{'write_policy' in shown && `, ${shown.write_policy}`}{shown.miss_penalty !== undefined && `, miss penalty ${shown.miss_penalty}`}. The new ones apply from the next load or reset.</p>
       )}
 
       <table className="w-full border-collapse border-y border-rule text-[13px]">
