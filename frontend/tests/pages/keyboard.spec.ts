@@ -26,6 +26,7 @@ for (const address of ['/no-such-page', '/memory/no-such-page', '/learn-no-such-
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL((url) => url.pathname === path);
       await expect(page.getByRole('heading', { name: 'Page not found' })).toHaveCount(0);
+      await expect(page.locator('header [role=status]')).toHaveText(/^Ready · /); // this link loads the site anew
       await page.goBack();
       await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
     }

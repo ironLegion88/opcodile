@@ -37,6 +37,7 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext } & Optio
     const note = (error: string) => { if (!leaving && !HARMLESS.test(error)) errors.push(error); };
     page.on('console', (m) => { if (m.type() === 'error' && !isMissing(m.location().url)) note(m.text()); });
     page.on('pageerror', (e) => note(String(e)));
+    page.on('request', (r) => { if (r.isNavigationRequest()) leaving = browserName !== 'chromium'; }); // also by a link or Back
     page.on('domcontentloaded', () => { leaving = false; });
     if (viewport) await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
