@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { challengeAddress, challengeInLink, challengeOf, isaOf } from '@/isa';
 import type { ChallengeTest } from '@/isa/challenge';
-import { costText, goalLines, machineText, messageParts, progressText, testLines, verdict } from '@/lib/challenge';
+import { costText, goalLines, machineText, messageParts, progressText, testLines, testsText, verdict } from '@/lib/challenge';
 import type { TestResult } from '@/lib/engine/types';
 import type { SimConfig } from '@/lib/types';
 
@@ -44,6 +44,20 @@ describe('what a test sets and compares', () => {
       expect(all.join('\n'), `${spec.id}, ${t.name}`).not.toMatch(/undefined|NaN|\[object|@/);
       expect(expected.length > 0 || printed !== null, `${spec.id}, ${t.name}`).toBe(true);
     }
+  });
+});
+
+describe('what the tests do with a program', () => {
+  const said = (routine: string | undefined, ...tests: Partial<ChallengeTest>[]) => testsText({ routine, test: tests.map(test) });
+
+  it('is said from what they set', () => {
+    expect(said(undefined, { registers: { '$t0': 5 } }, { output: 'x' })).toBe('Each test sets the values under “Given”, then runs your program from its start.');
+    expect(said(undefined, { data: { a: [1] } })).toBe('The test sets the values under “Given”, then runs your program from its start.');
+    expect(said(undefined, { input: ['5'] }, {})).toBe('Each test runs your program from its start and types the lines under “Typed”.');
+    expect(said(undefined, { labels: { n: 1 }, input: ['5'] })).toBe('The test sets the values under “Given”, then runs your program from its start and types the lines under “Typed”.');
+    expect(said(undefined, { output: 'x', input: [], registers: {} })).toBe('The test runs your program from its start.');
+    expect(said('sum', { args: [1, 2] }, { args: [3, 4] })).toBe('Each test calls `sum` with the values under “Given”.');
+    expect(said('main', { args: [], input: ['5'] })).toBe('The test calls `main` and types the lines under “Typed”.');
   });
 });
 

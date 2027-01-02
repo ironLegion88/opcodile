@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { challengeOf, isaOf } from '@/isa';
 import { nameOf, type ChallengeEntry, type Costs } from '@/isa/challenge';
-import { costText, goalLines, machineText, measuredTest, messageParts, RESULT, testLines, verdict } from '@/lib/challenge';
+import { costText, goalLines, machineText, measuredTest, messageParts, RESULT, testLines, testsText, verdict } from '@/lib/challenge';
 import { downloadProgram } from '@/lib/download';
 import type { TestResult } from '@/lib/engine';
 import { withResult } from '@/lib/saved-file';
@@ -210,8 +210,9 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
             <Link href="/practice">All challenges</Link>
           </p>
           <div className="flex flex-col">
+            <p id="tests-how" className="m-0 mb-1.5 text-[12.5px] text-ink-2"><Marked text={testsText(spec)} /></p>
             {edited && !running && <p className="m-0 mb-1.5 text-[12.5px] text-ink-2">You have changed the program since this check.</p>}
-            <ol aria-label="Tests" className="m-0 p-0 list-none border-y border-rule">
+            <ol aria-label="Tests" aria-describedby="tests-how" className="m-0 p-0 list-none border-y border-rule">
               {spec.test.map((t, at) => <Test key={t.name} entry={entry} at={at} result={results[at]} open={isOpen(at)} toggle={() => toggle(at)} />)}
             </ol>
           </div>

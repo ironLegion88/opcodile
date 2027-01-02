@@ -34,6 +34,7 @@ test('a challenge is opened from the list, checked, stepped through and solved',
 
   const check = section(page).getByRole('button', { name: 'Check' }), tests = section(page).getByRole('list', { name: 'Tests' }).getByRole('listitem');
   await expect(tests).toHaveText([/^Not run.*three numbers/, /^Not run.*five numbers/, /^Not run.*an empty array/]);
+  await expect(section(page).getByText('Each test sets the values under “Given”, then runs your program from its start.')).toBeVisible();
   await expect(tests.first()).toContainText('numbers: 3, -4, 5');
   await expect(section(page).getByRole('button', { name: 'Show a hint' })).toHaveCount(0);
 
@@ -90,6 +91,17 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await section(page).getByRole('link', { name: 'How long is a text' }).click(); // the next one
   await expect(page.getByRole('region', { name: 'Challenge: How long is a text' })).toBeVisible();
   await expect(programs(page).locator('option:checked')).toHaveText('string-length.s');
+});
+
+test('a program that types in what the test sets is told so', async ({ page }) => {
+  await open(page, '/?challenge=add-three');
+  await expect(section(page)).toContainText('When your program starts, $t0, $t1 and $t2 already hold a number each.');
+  await replace(page, '.text\nmain:\nli $t0, 5\nli $t1, 7\nli $t2, 30\naddu $t3, $t0, $t1\naddu $t3, $t3, $t2\n');
+  await section(page).getByRole('button', { name: 'Check' }).click();
+  await expect(section(page).getByRole('status')).toHaveText('1 of 2 tests passed. “with a negative number” failed.');
+  await expect(section(page)).toContainText('$t3 is 42, expected -149. The test puts values in $t0, $t1 and $t2 before the program starts. Lines 3 to 5 replace them, and nothing has read them by then.');
+  await section(page).getByRole('button', { name: 'Lines 3 to 5' }).click();
+  await expect(page.locator('.monaco-editor .active-line-number')).toHaveText('3');
 });
 
 for (const [screen, width, height] of [['a laptop', 1440, 900], ['a phone', 390, 800], ['a low window', 1280, 450]] as const) {

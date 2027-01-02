@@ -48,6 +48,15 @@ export function testLines({ routine }: Pick<ChallengeSpec, 'routine'>, test: Cha
   };
 }
 
+/** What the tests do with a program: who is used to whole programs types values in that are there before it starts. */
+export function testsText({ routine, test: tests }: Pick<ChallengeSpec, 'routine' | 'test'>): string {
+  const some = (keys: readonly (keyof ChallengeTest)[]) => tests.some((t) => keys.some((key) => Object.keys(t[key] ?? {}).length > 0));
+  const values = 'the values under “Given”', sets = some(['registers', 'data', 'labels']), types = some(['input']) ? ' and types the lines under “Typed”' : '';
+  return `${tests.length === 1 ? 'The' : 'Each'} test ${routine
+    ? `calls \`${routine}\`${sets || some(['args']) ? ` with ${values}` : ''}`
+    : `${sets ? `sets ${values}, then ` : ''}runs your program from its start`}${types}.`;
+}
+
 /** What a test cost. Cycles only if the challenge says on which machine they are counted: the learner's own can be another one. */
 export const costText = (costs: Costs, timed: boolean) => plural(timed ? costs.cycles : costs.instructions, timed ? 'cycle' : 'instruction');
 
