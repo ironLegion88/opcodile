@@ -1464,6 +1464,7 @@ describe('links', () => {
 
     const long = await open({ search: `?example=${'🐊'.repeat(500)}` });
     expect(long.app().notice?.text).toBe(`There is no example called “${'🐊'.repeat(60)}…”. All examples are on Learn.`);
+    await new Promise((done) => setTimeout(done)); // or the address of the next test would change
   });
 
   it('go no further than 5,000 steps, and ignore steps and tabs that make no sense', async () => {
