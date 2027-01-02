@@ -196,6 +196,26 @@ pair:
 
 There is no goal on cycles per instruction, because adding useless instructions lowers it.
 
+## Saved programs
+
+"Save result" on the page writes the learner's program as it is, and behind its last line, so that line numbers stay right, what the check said about it:
+
+```asm
+# --- Opcodile result 1
+# challenge: mips32/sum-array, version 1
+# checked: 2 of 2 tests passed; 17 instructions
+```
+
+The `#` is the comment sign of the instruction set. The last line that says `Opcodile result` and a number begins the block, and the comment lines right after it belong to it. A reader takes only `challenge:` from it, with the instruction set, the id and the version, and ignores lines that it does not know. When the page opens such a file, it takes these three lines away and leaves every other.
+
+The file proves nothing: anybody can edit it. So whoever grades it checks the program again:
+
+```
+python tools/challenges.py grade FOLDER --csv results.csv
+```
+
+This checks every `.s` and `.asm` file in the folder and in the folders in it, in the same way as the page. `--challenge sum-array` says which challenge the files are for, if they do not say so themselves or if it has to be this one; `--challenge my-challenge.toml` takes one of your own, which needs no folder and no solution file.
+
 ## What `check` refuses
 
 Besides what breaks a rule above:
