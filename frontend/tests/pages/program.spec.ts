@@ -343,6 +343,25 @@ test('a link that was left does not come back with the Back button', async ({ pa
   await expect(chosen).toHaveText('mine.s');
 });
 
+test('a link to an example that does not exist says so, and leads to those that do', async ({ page }) => {
+  await open(page, '/');
+  await write(page, 'mine.s', MINE);
+  for (const path of ['/', '/memory']) {
+    await open(page, `${path}?example=no-such-example`);
+    const notice = page.getByRole('main').getByRole('alert').filter({ hasText: 'There is no example called “no-such-example”. All examples are on Learn.' });
+    await expect(notice).toBeVisible();
+    await expect(programs(page).locator('option:checked')).toHaveText('mine.s');
+    await expect.poll(() => new URL(page.url()).search).toBe('');
+    await notice.getByRole('link', { name: 'See the examples' }).click();
+    await expect(page).toHaveURL(/\/learn#examples$/);
+    await expect(page.getByRole('heading', { name: 'Examples', exact: true })).toBeInViewport();
+    await expect(notice).toHaveCount(0);
+  }
+  await page.goBack();
+  await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
+  await expect.poll(() => new URL(page.url()).search).toBe('');
+});
+
 test('two browser tabs show the same text of one program, and Undo takes back what came from the other', async ({ page }) => {
   await open(page, '/');
   await write(page, 'mine.s', MINE);
