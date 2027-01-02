@@ -1,4 +1,4 @@
-import { expect, open, test } from './test';
+import { draft, expect, open, test } from './test';
 
 test('the Stack tab counts the bytes that were pushed', async ({ page }) => {
   await open(page, '/?example=factorial');
@@ -24,11 +24,27 @@ test('the hot spots of Profile agree with where the cycles went', async ({ page 
   await expect(lost).toBeInViewport({ ratio: 1 }); // without scrolling sideways
 });
 
+test('the hot spots of Profile keep the lines of the run after an edit', async ({ page }) => {
+  await draft(page, '.text\nmain:\n  li $t0, 5\nloop:\n  addi $t0, $t0, -1\n  bnez $t0, loop\n  li $v0, 10\n  syscall\n');
+  await open(page, '/');
+  const status = page.locator('header [role=status]');
+  await page.keyboard.press('F5');
+  await expect(status).toHaveText(/^Finished/);
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('nop\n');
+  await expect(status).toHaveText('Ready · 6 instructions');
+  await page.getByRole('navigation').getByRole('link', { name: 'Profile', exact: true }).click();
+  const branch = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Source' }) }).getByRole('row').filter({ hasText: 'bnez' });
+  await expect(branch.getByRole('cell').first()).toHaveText('6');
+  await expect(branch.getByRole('cell').nth(1)).toHaveText('bnez $t0, loop');
+});
+
 test('the Stack tab shows the newest frames of a deep recursion', async ({ page }) => {
   // 40 calls, and the breakpoint is where the last one begins to return
-  await page.addInitScript((source) => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'deep.s', source, exampleId: null, breakpoints: [14] })), [
+  await draft(page, [
     '.text', 'main:', 'li $a0, 39', 'jal down', 'li $v0, 10', 'syscall', 'down:', 'addi $sp, $sp, -8', 'sw $ra, 4($sp)', 'beq $a0, $zero, back', 'addi $a0, $a0, -1', 'jal down', 'back:', 'lw $ra, 4($sp)', 'addi $sp, $sp, 8', 'jr $ra',
-  ].join('\n'));
+  ].join('\n'), 'deep.s', [14]);
   await open(page, '/');
   await page.keyboard.press('F5');
   await expect(page.locator('header [role=status]')).toHaveText(/^Paused at line 14/);

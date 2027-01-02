@@ -126,6 +126,14 @@ pointers = { stack = 2, global = 3, frame = 8 }
 0 = "always zero"
 1-31 = "general"
 
+# How a routine is called, for exercises that call one
+[file.calls]
+arguments = [10, 11, 12, 13, 14, 15, 16, 17]
+results = [10, 11]
+saved = [8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+link = 1
+return = "ret"
+
 # Only some of the 4,096 numbers are registers. Without a timing_base the pipeline does not track them
 [[file]]
 id = "csr"
@@ -137,6 +145,7 @@ names = { 773 = "mtvec", 833 = "mepc", 834 = "mcause" }
 ```toml
 # environment.toml
 syscall_number = "gpr.a7"
+exit = ["li a7, 10", "ecall"]
 
 [start]
 text = 0x00400000
@@ -194,11 +203,18 @@ trap = "ecall"
 number = 1
 name = "PrintInt"
 args = "a0 = integer"
+reads = ["gpr.a0"]
+
+[[syscall]]
+number = 10
+name = "Exit"
+ends = true
 ```
 
 Some names mean something to the shared code:
 
-- **The register file `gpr`** holds the general registers. Every instruction set has one, and its `pointers` name the stack pointer.
+- **The register file `gpr`** holds the general registers. Every instruction set has one, and its `pointers` name the stack pointer. Its `calls`, an optional table, say how a routine is called: which registers carry the arguments and the results, which ones it has to give back besides the pointers, and how it returns. Challenges need it.
+- **`exit`**, the lines that end a program, and the keys of a system call **`ends`**, for one that does this, and **`reads`**, the registers that it reads besides the one with its number.
 - **The regions `text` and `stack`**: the Memory page shows the first as instructions, and opens the second where the stack pointer is.
 - **The classes** `load`, `store`, `branch` and `jump` decide how the pipeline model treats an instruction. A class must be one of those that the Profile page counts: these four, `alu`, `muldiv`, `fp`, `syscall` and `other`.
 - **`unit`**, `multiply` or `divide`, marks an instruction whose cycles in EX the user can choose. Any other instruction takes one.
@@ -223,11 +239,11 @@ Some names mean something to the shared code:
 
 Import the assembler and the machine inside these three methods: their files import the package for its tables.
 
-**The assembler** returns a dict that goes to the page as it is, `AssembleResult` in [`frontend/src/lib/types.ts`](../../frontend/src/lib/types.ts): the words, the data segment in hex, the line of each address, the entry point and the errors. An error has a `line` and a `message`, and the page shows both. There is no shared assembler yet; the one of MIPS32 is all its own.
+**The assembler** returns a dict that goes to the page as it is, `AssembleResult` in [`frontend/src/lib/types.ts`](../../frontend/src/lib/types.ts): the words, the data segment in hex, the line of each address, the address of each label in `symbols`, the entry point and the errors. An error has a `line` and a `message`, and the page shows both. There is no shared assembler yet; the one of MIPS32 is all its own.
 
 **The machine** inherits `MachineBase` from [`backend/machine.py`](../../backend/machine.py), which has the run loop, breakpoints and watchpoints, the timing configuration, the console's text and the page's view of memory. The comment on that class lists the attributes that `__init__` and `reset` have to set for it. The machine provides the rest:
 
-- `load_program` and `reset`, and `start_registers` for the header of a trace.
+- `load_program`, which can also be given values for general registers, `reset`, and `start_registers` for the header of a trace.
 - `retire_next`, which executes one instruction and then
   - leaves a `RetireRecord` ([`backend/trace.py`](../../backend/trace.py)) in `retired` with everything that the instruction did;
   - gives that record to the timing model, `self.timing.record()`, which returns a token for undoing it;
@@ -252,6 +268,7 @@ The timing model and the cache model need no code. They get the records, and the
 | `extraRegisters`, `panels` | the registers beside the PC, and tabs of the inspector for what only this machine has |
 | `language` | how the editor colours a program, and how a comment and a label look |
 | `examples`, `newFile` | programs; the first one is what a first visit shows |
+| `challenges`, `challengeSets` | tasks that the simulator checks, in the format of [`challenge-v1.md`](challenge-v1.md), and the sets that list them: written by `tools/challenges.py` from `challenges/<id>/`. Both can be empty |
 | `sampleWords` | the words that the Convert page disassembles at first |
 | `nothingPrinted`, `guides`, `questions`, `differences` | texts of the console and of the Learn page |
 

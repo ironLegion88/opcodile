@@ -1,0 +1,7 @@
+# The sets of challenges, in the order in which the pages list them. docs/spec/challenge-v1.md describes the keys.
+format = 1
+
+[[set]]
+id = "practice"
+title = "Practice"
+challenges = ["add-three", "swap", "larger", "sum-array", "string-length", "one-too-many", "read-and-add", "two-calls", "no-stalls"]

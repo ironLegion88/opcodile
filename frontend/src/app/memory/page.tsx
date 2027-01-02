@@ -1,18 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { hex, parseAddress } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
 import { nameOf, regionOf, stackPointers, uncommented } from '@/isa/derive';
-import { engine, lineForAddress, useIsa, useStudio } from '@/lib/store';
+import { engine, lineForAddress, otherRun, settingsFrom, useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
 import Page from '@/components/shell/Page';
+import LockedBy from '@/components/ui/LockedBy';
 import { NumberField, SelectField } from '@/components/ui/Fields';
+import OtherRun from '@/components/ui/OtherRun';
 import Segmented from '@/components/ui/Segmented';
 import Sideways from '@/components/ui/Sideways';
-import { nextOut } from '@/lib/timing';
+import { nextOut, sameCache } from '@/lib/timing';
 import type { CacheConfig, CacheState, SimConfig } from '@/lib/types';
 
 const WORDS = 64;
@@ -27,7 +29,6 @@ const REPLACEMENT: Record<NonNullable<CacheConfig['replacement']>, { label: stri
   fifo: { label: 'FIFO', says: 'In a full set, a miss replaces the block that came in first (first in, first out), even if it was used since. It is marked “next”.' },
   random: { label: 'random', says: 'In a full set, a miss replaces one of the blocks at random, so none is marked as the next.' },
 };
-const PENDING = 'These sets are those of the settings before: the new ones apply from the next load or reset.';
 const NO_CHOICE = 'A direct-mapped cache has one place for each block, so there is nothing to choose: a miss replaces what is there.';
 const REPLACEMENTS = (['lru', 'fifo', 'random'] as const).map((r) => ({ value: r, label: REPLACEMENT[r].label }));
 
@@ -95,14 +96,15 @@ function TextView({ base }: { base: number }) {
 }
 
 function CachePanel() {
-  const sim = useStudio((s) => s.sim);
+  const sim = useStudio((s) => s.sim), locked = useStudio((s) => settingsFrom(s) !== null);
   const [level, setLevel] = useState<'l1d' | 'l1i'>('l1d');
   const cache: CacheState | undefined = sim?.cache?.[level];
   const cfg = sim?.config;
   if (!cache || !cfg) return <p className="caption">The L1 caches appear here once the simulator has started.</p>;
-  const conf = level === 'l1d' ? cfg.l1d : cfg.l1i, replacement = conf.replacement ?? 'lru';
-  const sets = conf.size / conf.block / conf.assoc;
-  const offBits = Math.log2(conf.block), idxBits = Math.log2(sets), tagBits = 32 - offBits - idxBits;
+  const conf = cfg[level];
+  const shown = (sim.counted_with ?? cfg)[level], replacement = shown.replacement ?? 'lru'; // the cache below, not always the one chosen
+  const sets = shown.size / shown.block / shown.assoc;
+  const offBits = Math.log2(shown.block), idxBits = Math.log2(sets), tagBits = 32 - offBits - idxBits;
   const s = cache.stats;
   const rate = s.accesses ? Math.round((s.hits / s.accesses) * 1000) / 10 : null;
   const update = (patch: Partial<SimConfig['l1d']>) => useStudio.getState().setConfig({ [level]: patch });
@@ -114,14 +116,19 @@ function CachePanel() {
         <Segmented label="Cache" size="sm" value={level} options={[{ value: 'l1d', label: 'L1 data' }, { value: 'l1i', label: 'L1 instruction' }]} onChange={setLevel} />
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <LockedBy />
+      <fieldset disabled={locked} className="m-0 p-0 border-0 min-w-0 grid grid-cols-2 gap-2 disabled:opacity-60">
         <SelectField label="Size" value={conf.size} options={SIZES} onChange={(size) => void update({ size })} />
         <SelectField label="Block" value={conf.block} options={BLOCKS} onChange={(block) => void update({ block })} />
         <SelectField label="Ways" value={conf.assoc} options={WAYS} onChange={(assoc) => void update({ assoc })} />
         {conf.replacement && <SelectField label="Replacement" value={conf.replacement} options={REPLACEMENTS} onChange={(r) => void update({ replacement: r })} />}
         {level === 'l1d' && <SelectField label="Write policy" value={cfg.l1d.write_policy} options={WRITE_POLICIES} onChange={(p) => void update({ write_policy: p })} />}
         {conf.miss_penalty !== undefined && <NumberField key={level} label="Miss penalty, in cycles" value={conf.miss_penalty} min={0} max={1000} onChange={(n) => update({ miss_penalty: n })} />}
-      </div>
+      </fieldset>
+
+      {sim.counted_with && !sameCache(sim.counted_with, cfg, level) && (
+        <p className="m-0 text-[13px] text-ink-2"><span className="font-semibold">Counted with the settings before:</span> {shown.size / 1024} KiB in blocks of {shown.block} B, {shown.assoc === 1 ? 'direct-mapped' : `${shown.assoc}-way, ${REPLACEMENT[replacement].label}`}{'write_policy' in shown && `, ${shown.write_policy}`}{shown.miss_penalty !== undefined && `, miss penalty ${shown.miss_penalty}`}. The new ones apply from the next load or reset.</p>
+      )}
 
       <table className="w-full border-collapse border-y border-rule text-[13px]">
         <caption className="sr-only">Cache statistics</caption>
@@ -157,10 +164,10 @@ function CachePanel() {
         {cache.sets.length > 0 && (
           <Sideways label="Cache sets" rest="the ways">
             <table className="w-full border-collapse border-y border-rule mono text-[12.5px]">
-              <thead><tr className="text-[11px] text-ink-3 text-left border-b border-rule font-sans"><th className="py-1 font-semibold">Set</th>{Array.from({ length: conf.assoc }, (_, i) => <th key={i} className="py-1 font-semibold">Way {i}</th>)}</tr></thead>
+              <thead><tr className="text-[11px] text-ink-3 text-left border-b border-rule font-sans"><th className="py-1 font-semibold">Set</th>{Array.from({ length: shown.assoc }, (_, i) => <th key={i} className="py-1 font-semibold">Way {i}</th>)}</tr></thead>
               <tbody>
                 {cache.sets.slice(0, 24).map((set) => {
-                  const next = sim.config_pending ? null : nextOut(set.ways, replacement);
+                  const next = nextOut(set.ways, replacement);
                   return (
                     <tr key={set.index} className={`border-b border-rule last:border-b-0 ${cache.last?.set === set.index ? 'bg-control-tint' : ''}`}>
                       <td className="py-1 pr-2 text-ink-2">{set.index}</td>
@@ -176,7 +183,7 @@ function CachePanel() {
             </table>
           </Sideways>
         )}
-        <p className="m-0 text-[12.5px] text-ink-3">{sim.config_pending ? PENDING : conf.assoc > 1 ? REPLACEMENT[replacement].says : NO_CHOICE}</p>
+        <p className="m-0 text-[12.5px] text-ink-3">{shown.assoc > 1 ? REPLACEMENT[replacement].says : NO_CHOICE}</p>
       </div>
     </section>
   );
@@ -185,7 +192,7 @@ function CachePanel() {
 export default function MemoryPage() {
   const isa = useIsa(), { stack, frame } = stackPointers(isa), sp = stack.n, fp = frame?.n;
   const { data } = isa.environment.start, { names } = isa.registers.gpr;
-  const { sim, live, changeTick, regs } = useMachine();
+  const { sim, live, changeTick, regs } = useMachine(), other = useStudio((s) => otherRun(s, true));
   const [target, setTarget] = useState<number>(data);
   const [goto, setGoto] = useState('');
   const [notAnAddress, setNotAnAddress] = useState<string | null>(null);
@@ -196,22 +203,23 @@ export default function MemoryPage() {
   const base = (target - (target % 16)) >>> 0;
   const region = regionOf(isa.environment, base), isText = region.id === 'text';
 
-  useEffect(() => { if (follow && live) setTarget(Math.max(0, (regs[sp] >>> 0) - 32)); }, [follow, live, regs, sp]);
+  // Each time the program moves on, the view goes back to the stack pointer
+  const following = follow && live ? regs : null;
+  const [followed, setFollowed] = useState(following);
+  if (following !== followed) {
+    setFollowed(following);
+    if (following) setTarget(Math.max(0, (following[sp] >>> 0) - 32));
+  }
 
-  const load = useCallback(async () => {
+  useEffect(() => {
     if (isText) return;
-    try {
-      const r = await engine.memory(base, WORDS);
-      setWords(r.words); setFetchErr(null);
-    } catch (e) {
+    engine.memory(base, WORDS).then((r) => { setWords(r.words); setFetchErr(null); }, (e) => {
       const mv = sim?.memory_view ?? {};
       setWords(Array.from({ length: WORDS }, (_, i) => mv[String(base + i * 4)]));
       const why = e instanceof EngineError && e.kind === 'refused' ? `The simulator did not read this memory: ${e.message}` : 'The simulator could not be asked.';
       setFetchErr(`${why} Only the words it has already reported are shown.`);
-    }
-  }, [base, isText, sim]);
-
-  useEffect(() => { void load(); }, [load, changeTick]);
+    });
+  }, [base, isText, sim, changeTick]);
 
   const changed = useMemo(() => new Map((sim?.last_change?.memory ?? []).map((m) => [m.addr - (m.addr % 4), m.old])), [sim]);
   const marks = useMemo(() => {
@@ -226,6 +234,7 @@ export default function MemoryPage() {
   return (
     <Page>
       <h1 className="sr-only">Memory</h1>
+      <OtherRun data className="mx-5 md:mx-8 mt-6" />
       <div className="max-w-[1600px] mx-auto px-5 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_340px] gap-x-8 gap-y-8">
         <AddressMap target={base} go={(a) => { setFollow(false); setTarget(a); }} />
 
@@ -260,7 +269,7 @@ export default function MemoryPage() {
           </div>
           {isText ? <TextView base={base} /> : <WordGrid base={base} words={words} changed={changed} marks={marks} view={view} tick={changeTick} />}
           {fetchErr && !isText && <p className="text-[12.5px] text-ink-3">{fetchErr}</p>}
-          {!live && <p className="caption">Load a program to fill memory: its <span className="mono">.data</span> words start at {hex(data)}.</p>}
+          {!live && !other && <p className="caption">Load a program to fill memory: its <span className="mono">.data</span> words start at {hex(data)}.</p>}
         </section>
 
         <div className="lg:col-span-2 xl:col-span-1 xl:border-l xl:border-rule xl:pl-8 max-w-[640px] xl:max-w-none"><CachePanel /></div>

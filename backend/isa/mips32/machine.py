@@ -275,10 +275,12 @@ class MipsSimulator(MachineBase):
 
     # --- Program Loading ---
 
-    def load_program(self, machine_code_hex, data_segment_hex, base_text=TEXT_START, base_data=DATA_START, entry_point=None):
+    def load_program(self, machine_code_hex, data_segment_hex, base_text=TEXT_START, base_data=DATA_START, entry_point=None,
+                     registers=None):
         """Replaces the machine with a new one that holds assembled code (a list of hex words) and data
         (a hex string). entry_point: the address to start at (the assembler's entry_point, i.e. a global
-        main); None starts at the first instruction. Returns True.
+        main); None starts at the first instruction. registers: {number: value}, general registers that start
+        with these values instead of 0 or the usual $gp and $sp. Returns True.
 
         Raises LoadError if any of it is wrong; the machine is then as it was."""
         words = []
@@ -299,6 +301,12 @@ class MipsSimulator(MachineBase):
         start = base_text if entry_point is None else entry_point & MASK32
         if entry_point is not None and ((start - base_text) % 4 or not 0 <= start - base_text < 4 * len(words)):
             raise LoadError(f"Entry point 0x{start:08x} is not the address of a loaded instruction")
+        gpr = REGISTERS["gpr"]
+        for number, value in (registers or {}).items():
+            if number not in gpr["names"] or number == gpr["zero"]:
+                raise LoadError(f"Register {number} cannot start with a value")
+            if not 0 <= value <= MASK32:
+                raise LoadError(f"The start value of {gpr['names'][number]} is not an unsigned 32-bit number: {value}")
 
         self.reset() # Ensure clean state
         self.text_base = base_text
@@ -311,7 +319,7 @@ class MipsSimulator(MachineBase):
         self.memory.update(enumerate(self.text_segment, base_text))
         # Memory that was never written reads as zero, so a large .space costs nothing
         self.memory.update((base_data + i, byte) for i, byte in enumerate(self.data_segment) if byte)
-        for number, value in REGISTERS["gpr"]["at_load"].items(): # $gp and $sp
+        for number, value in {**gpr["at_load"], **(registers or {})}.items(): # $gp and $sp, then the caller's
             self.registers[number] = value
         self.state = "loaded" # Ready to run/step
         logger.info(f"Loaded {len(words)} instructions at 0x{base_text:08x} and {len(data)} bytes of data at 0x{base_data:08x}.")
@@ -985,6 +993,7 @@ class MipsSimulator(MachineBase):
         state_data["config"] = copy.deepcopy(self.config)
         if self.config_pending: # The timing above is still that of the configuration before
             state_data["config_pending"] = True
+            state_data["counted_with"] = timing_view["config"]
         if self.random.seed_used: # The program drew numbers without a seed of its own
             state_data["random_seed"] = self.random.seed
         # Add termination reason only if finished

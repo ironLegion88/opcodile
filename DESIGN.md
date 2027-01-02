@@ -305,9 +305,9 @@ All three are self-hosted variable woff2 files in `frontend/src/fonts`, split la
 
 The shell is a CSS grid: a 76px plate rail on the left spanning both rows, a paper top bar, and the route below. Under 768px (md) the rail leaves and becomes a six-column plate tab bar at the bottom (items at least 56px tall), and the transport wraps onto its own centred row in the top bar.
 
-In a window less than 400px high (a phone on its side, or 400% zoom) the shell takes this narrow form at every width, with items at least 44px tall, and the top bar scrolls away with the route, so that the content can have all the height above the tab bar. The editor is then half as high as the window, which leaves room beside it to scroll the page.
+In a window less than 500px high (a phone on its side, or a page that is zoomed in) the shell takes this narrow form at every width, with items at least 44px tall, and the top bar scrolls away with the route, so that the content can have all the height above the tab bar. The editor is then half as high as the window, which leaves room beside it to scroll the page.
 
-The Code route splits the editor (about 46%) from a right column holding the display instruction, the compact figure with its caption, and the tabbed inspector (Registers, Stack, Data, Console, FPU, CP0). Panels are separated by 1px rules, not gutters or cards. The registers table goes two-up at 1024px (lg), split by a vertical rule. Transport buttons gain text labels at 1280px (xl).
+The Code route splits the editor (about 46%), with the open programs as tabs over it, from a right column holding the display instruction, the compact figure with its caption, and the tabbed inspector (Registers, Stack, Data, Console, FPU, CP0). Panels are separated by 1px rules, not gutters or cards. While the program in the editor is for a challenge, its section stands between the tabs and the editor and takes at most half of that height; below 1024px it comes first on the page, before the display instruction. The registers table goes two-up at 1024px (lg), split by a vertical rule. Transport buttons gain text labels at 1280px (xl).
 
 Spacing runs on a 4px base. Panel gutters are 20px horizontally (16px on phones) and 16px vertically; groups sit 8 to 12px apart; tables pad cells 4 to 8px vertically and 12px at the outer edges. Control heights step 28, 32, 36, 40px. Reading routes cap measure: Learn prose at 68 to 80ch, wide routes at 1180 to 1600px.
 
@@ -331,7 +331,7 @@ Corners are small and consistent. Controls, inputs, the console and cards are ge
 ### Buttons
 Quiet, squared, and bordered like a key on a calculator; only the primary action is filled.
 - **Shape:** gently rounded (8px), 36px tall in the top bar, 32px for secondary actions, 40px in the console and Learn.
-- **Primary:** plate blue fill, plate ink text, 600 weight, 16px side padding, with a leading icon (Play/Pause at 16px, stroke 2.2). One in the transport: Run, Continue, Run again or Pause. Besides it only the console's Send, which works while the program waits for input, and Learn's Open in Code, one per example.
+- **Primary:** plate blue fill, plate ink text, 600 weight, 16px side padding, with a leading icon (Play/Pause at 16px, stroke 2.2). One in the transport: Run, Continue, Run again or Pause. Besides it only the console's Send, which works while the program waits for input, and what opens a program from a list: Learn's Open in Code, one per example, and Practice's Open, one per challenge.
 - **Transport and secondary:** sheet fill, 1px control-edge border, ink text, 17px icons at stroke 1.8. Hover strengthens the border to ink-3 and drops the fill to paper. Disabled at 40% opacity. While the program steps by itself, the Auto toggle has a control-blue border and icon on the control tint; the select beside it sets the speed.
 - **Ghost icon buttons:** no border, ink-2 icon; hover fills with figure grey.
 - **Focus:** a 2px control-blue outline at 2px offset, everywhere but on plate blue, where it is plate ink.
@@ -346,14 +346,33 @@ Learn filters its examples by topic with a row of toggle buttons that wraps: 32p
 ### Inputs / Fields
 - **Style:** sheet fill, 1px control-edge border, 8px radius, 36 or 40px tall; mono for addresses and values, sans for search. Selects match.
 - **Settings:** a select or a number stands under its name (12px, ink-2), in a row that wraps or in two columns (`components/ui/Fields.tsx`). A number is taken on Enter, on leaving the field and at each step of the arrow keys, not while it is typed; one that is out of range goes back to what it was, and a notice says what the field takes.
+- **Locked settings:** while the machine holds a challenge that is measured with settings of its own, the controls of the pipeline and the caches are disabled, at 60% opacity, and a line in body ink above them says whose settings they are.
 - **Focus:** the same outline as a button. The console's input while the program waits has a control-blue border and a 2px control-blue ring at 20%, focused or not.
 
 ### Navigation
 - **Rail:** plate blue, 76px. Items are 62px wide, icon (20px, stroke 1.8) over an 11.5px semibold label, 12px radius. Resting items are plate-ink-2, hover lifts to plate ink on plate-2. The current mode is a paper tile with a control-blue label, as if the page shows through the binding. The theme toggle sits at the foot.
-- **Top bar:** paper with a 1px bottom rule. Product name (bold 15px), a slash, the file picker in mono, a new-file icon, the centred transport, and a live status line coloured by tone (ink-2 quiet, control live with a pulsing dot, ink paused with a solid dot, correction error). The live dot pulses only when motion is allowed; under reduced motion it holds still.
+- **Top bar:** paper with a 1px bottom rule. Product name (bold 15px), a slash, the list of programs in mono, a new-file icon, the program menu, the centred transport, and a live status line coloured by tone (ink-2 quiet, control live with a pulsing dot, ink paused with a solid dot, correction error). The live dot pulses only when motion is allowed; under reduced motion it holds still.
+- **List of programs:** a native select, 300px wide at most, with three groups: Open programs, My programs, Examples. A key that chooses opens the list, so that the arrow keys never run through the programs by themselves. One that the browser did not take says "not saved" behind its name. An untouched example beside a changed copy of the same name says "original" here and in its tab, and an empty program says "empty".
+- **Program menu:** three dots beside the new-file icon; a sheet with a control edge and no shadow, 36px rows that fill with figure grey. It acts on the program in the editor (Rename, Duplicate, Download, Close, Delete); below a rule stand My programs and what deletes all work. A deletion can be undone in the notice that follows, so only deleting everything asks first, in a dialog whose focus starts on the button that changes nothing.
+- **Program tabs:** over the editor from 768px, where the window is at least 500px high; elsewhere the list of programs does their work. Set like the inspector's tabs, with the name in mono. The arrow keys, Home and End only move the focus, because bringing a program to the front can end a run: Enter or Space does that, and Delete closes. The cross (24px) is for the pointer. A dot marks the program whose run the simulator holds and can go on with, ink when paused and pulsing control blue while it runs or waits; a run that has ended has none. Too many tabs scroll sideways, and the front one is brought into view.
+- **Dialogs:** paper with a control edge, 8px corners, no shadow, over a 40% ink wash, 32px narrower than the window at least. The quiet button comes first and the action last. My programs is a ruled list, each row with the name, the last change and its actions; deletions are undone in the same dialog, the last one first, because nothing behind it can be reached.
 - **Skip link:** the first stop of the Tab key on every route, "Skip to the content"; a sheet tile with a control edge that shows only while it has the focus.
 - **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px control-blue underline. The arrow keys, Home and End change the tab. Console shows a control-blue dot when it has unread output or is waiting.
 - **Phone:** the rail becomes a bottom tab bar on plate, same active treatment.
+
+### Lists of Programs to Open
+Learn's examples and the challenges of Practice are one kind of list: numbered in the source, between two 2px ink rules, a 1px rule under each entry. An entry has its title (sans 700, 18px), a line of metadata in ink-3, a sentence in the serif where there is one, and on the right the primary button that opens it. On a phone, Learn's wide "Open in Code" goes below, while Practice's short "Open" stays beside the title. How far the learner is with a challenge stands in words under that button, or under the metadata on a phone: "Solved, 17 instructions" with an ink tick, "Started", or nothing. Learn links to Practice from a line between two 1px rules, above its examples.
+
+### Challenge Section
+The task of the program in the editor, as a labelled region on paper, closed by a 1px rule.
+- **Head:** one row that stays while the rest scrolls: a ghost icon button that folds the section, the title (sans 700, 16px) with an ink tick and "Solved" beside it, and Check. Check is a sheet button, because the filled ones on Code are Run and Send. Folded, the head is all there is, and a sentence says what the last check found.
+- **Task:** the serif at 15.5px, with code in mono on figure grey, as in Learn's prose. Topic, level and the link to all challenges stand below it in metadata.
+- **Tests:** a ruled list. Each starts with its state in words at 600 weight: "Passed" behind an ink tick, "Failed" or "Goal missed" in correction red behind a cross, "Not run" in ink-3. There is no green: passing is the normal case, and red already means that something went wrong. The name follows in ink, and what the test cost stands right-aligned in mono.
+- **One test:** it opens to what it gives and what it expects, in mono under small labels, then the sentence of the check in body ink, and the button "Step through this test". The first failed test is open, and before a check the one that Run starts from, which says so. A line number in the sentence is a link-coloured button that puts the cursor on that line; if the sentence is about a line that it does not name, "See line 5" follows it.
+- **After an edit:** the results stay, with a line above them that says that they are about the program before the last change.
+- **Hints:** numbered, in the serif. They come after the first check, one for each press of a quiet button.
+- **Solved:** the one idea of the challenge in the serif, and the next challenge as a link.
+- **Motion:** none of its own.
 
 ### Ruled Tables
 The default container for machine state.
@@ -403,6 +422,7 @@ A textbook multi-cycle pipeline diagram: one row per instruction (mono label), o
 - **Do** use `Segmented` for every segmented choice: radio buttons on a figure-grey track with a sheet tile for the selection.
 
 ### Don't:
+- **Don't** add green for what is right: an ink tick and a word say it.
 - **Don't** use yellow for hover, selection, search hits, the current pipeline cycle or emphasis.
 - **Don't** add drop shadows, glows or decorative gradients; a selected thing gets a sheet fill or an ink border.
 - **Don't** put small tracked-uppercase kicker or eyebrow labels above headings; headings stand alone in sentence case.

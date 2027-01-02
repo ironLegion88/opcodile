@@ -5,10 +5,12 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef } from 'react';
 import {
   BookOpen, ArrowRightLeft, ChevronsRight, CodeXml, Cpu, Gauge, MemoryStick, Moon, Pause, Play, RotateCcw,
-  StepBack, StepForward, Sun, X, CircleAlert, Info, FilePlus,
+  StepBack, StepForward, Sun, X,
 } from 'lucide-react';
-import { SPEEDS, useIsa, useStudio, isLive, lineForAddress } from '@/lib/store';
+import { SPEEDS, useStudio, isLive, lineForAddress, shownProgram } from '@/lib/store';
 import { wanted } from '@/lib/format';
+import { focusContent, Notice, NOTICE_BUTTON } from './Notice';
+import Programs, { ProgramNotices } from './Programs';
 
 const MODES = [
   { href: '/', label: 'Code', icon: CodeXml },
@@ -18,6 +20,15 @@ const MODES = [
   { href: '/convert', label: 'Convert', icon: ArrowRightLeft },
   { href: '/learn', label: 'Learn', icon: BookOpen },
 ];
+
+/** Whether a page belongs to an item of the navigation: as the page itself, or, as Practice does to Learn, as a part of it. */
+function markOf(href: string, path: string): 'page' | 'true' | undefined {
+  if (path === href) return 'page';
+  return href === '/learn' && path === '/practice' ? 'true' : undefined;
+}
+
+/** The pages with the run controls. An unknown address is none of them. */
+const hasTransport = (path: string) => path !== '/learn' && MODES.some((m) => m.href === path);
 
 export function AluMark({ size = 28, className = '' }: { size?: number; className?: string }) {
   return (
@@ -29,9 +40,8 @@ export function AluMark({ size = 28, className = '' }: { size?: number; classNam
 
 function useStatus() {
   const sim = useStudio((s) => s.sim);
-  const assembled = useStudio((s) => s.assembled);
-  const loadedFor = useStudio((s) => s.loadedFor);
-  const source = useStudio((s) => s.source);
+  const live = useStudio(isLive);
+  const program = useStudio((s) => shownProgram(s).result);
   const engineStatus = useStudio((s) => s.engineStatus);
   const problems = useStudio((s) => s.problems);
   const applying = useStudio((s) => s.applying);
@@ -46,9 +56,9 @@ function useStatus() {
     }
     if (applying) return { tone: 'live' as const, text: 'Applying the configuration…' };
     if (problems.length) return { tone: 'error' as const, text: `${problems.length} assembly ${problems.length === 1 ? 'error' : 'errors'}` };
-    const words = assembled?.machine_code.length ?? 0;
-    if (!sim || !isLive({ sim, loadedFor, source })) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
-    const line = lineForAddress(assembled, sim.pc);
+    const words = program?.machine_code.length ?? 0;
+    if (!sim || !live) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
+    const line = lineForAddress(program, sim.pc);
     const where = line ? `line ${line}` : `PC ${sim.pc.toString(16)}`;
     const steps = sim.steps !== undefined ? ` · step ${sim.steps}` : '';
     if (stepping && sim.state !== 'input_wait') return { tone: 'live' as const, text: 'Stepping…', progress: `${where}${steps}` };
@@ -61,7 +71,7 @@ function useStatus() {
       case 'error': return { tone: 'error' as const, text: `Stopped with an error at ${where}` };
       default: return { tone: 'quiet' as const, text: sim.state };
     }
-  }, [sim, assembled, loadedFor, source, engineStatus, problems, applying, stepping]);
+  }, [sim, live, program, engineStatus, problems, applying, stepping]);
 }
 
 /** A button that keeps the keyboard focus while it cannot be used: `disabled` would drop it at each step. */
@@ -110,29 +120,10 @@ function Transport({ compact = false }: { compact?: boolean }) {
   );
 }
 
-const NOTICE_BUTTON = 'h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper';
-
-function Notice({ kind, text, children }: { kind: 'error' | 'info'; text: string; children: React.ReactNode }) {
-  return (
-    <div role="alert" className={`flex items-start gap-3 px-5 py-2.5 border-b text-[13.5px] ${kind === 'error' ? 'bg-correction-tint border-correction/30 text-ink' : 'bg-control-tint border-control/25 text-ink'}`}>
-      {kind === 'error' ? <CircleAlert size={17} className="text-correction mt-0.5 shrink-0" /> : <Info size={17} className="text-control mt-0.5 shrink-0" />}
-      <p className="flex-1">{text}</p>
-      {children}
-    </div>
-  );
-}
-
-/** Puts the keyboard focus on the page when the button that has it is about to go. */
-const focusContent = () => document.getElementById('content')?.focus({ preventScroll: true });
-
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const { examples } = useIsa();
-  const path = usePathname();
+  const path = usePathname().replace(/(.)\/$/, '$1'); // a site below BASE_PATH has a slash at the end
   const started = useRef(false);
-  const fileName = useStudio((s) => s.fileName);
-  const exampleId = useStudio((s) => s.exampleId);
   const notice = useStudio((s) => s.notice);
-  const replaced = useStudio((s) => s.replaced);
   const engineStatus = useStudio((s) => s.engineStatus);
   const theme = useStudio((s) => s.theme);
   const waitingFor = useStudio((s) => (isLive(s) && s.sim?.state === 'input_wait' ? wanted(s.sim.input_kind, true) : null));
@@ -148,7 +139,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return; // the browser's or the system's, as Ctrl+F5 is
       const s = useStudio.getState();
-      if (e.key === 'F5') { e.preventDefault(); if (e.shiftKey) void s.reset(); else void (s.stepping || s.sim?.state === 'running' ? s.pause() : s.run()); }
+      if (e.key === 'F5') { e.preventDefault(); if (e.shiftKey) void s.reset(); else void (s.stepping || (isLive(s) && s.sim?.state === 'running') ? s.pause() : s.run()); }
       else if (e.key === 'F10') { e.preventDefault(); void (e.shiftKey ? s.stepBack() : s.step()); }
     };
     window.addEventListener('keydown', onKey);
@@ -156,7 +147,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const tone = { quiet: 'text-ink-2', live: 'text-control', now: 'text-ink', error: 'text-correction' }[status.tone];
-  const showTransport = !path.startsWith('/learn');
+  const showTransport = hasTransport(path);
 
   return (
     <div className="h-dvh grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] md:not-short:grid-cols-[76px_minmax(0,1fr)] md:not-short:grid-rows-[auto_minmax(0,1fr)] short:grid-rows-[minmax(0,1fr)_auto]">
@@ -166,10 +157,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <AluMark />
         </Link>
         {MODES.map((m) => {
-          const on = m.href === '/' ? path === '/' : path.startsWith(m.href);
+          const on = markOf(m.href, path);
           const Icon = m.icon;
           return (
-            <Link key={m.href} href={m.href} aria-current={on ? 'page' : undefined}
+            <Link key={m.href} href={m.href} aria-current={on}
               className={`w-[62px] py-2 flex flex-col items-center gap-1 rounded-xl text-[11.5px] font-semibold transition-colors ${on ? 'bg-paper text-control' : 'text-plate-ink-2 hover:text-plate-ink hover:bg-plate-2'}`}>
               <Icon size={20} strokeWidth={1.8} />
               {m.label}
@@ -191,22 +182,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/" className="md:not-short:hidden text-control" aria-label="Opcodile home"><AluMark size={24} /></Link>
             <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">Opcodile</span>
             <span className="text-rule-2 hidden sm:inline" aria-hidden="true">/</span>
-            <label className="relative flex items-center">
-              <span className="sr-only">Open an example program</span>
-              <select
-                value={exampleId ?? ''}
-                onChange={(e) => e.target.value && useStudio.getState().openExample(e.target.value)}
-                className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-edge bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[46vw]"
-              >
-                {!exampleId && <option value="">{fileName}</option>}
-                {examples.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}
-              </select>
-              <span aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center pl-3 mono text-[13px] text-ink bg-paper rounded-lg truncate">{fileName}</span>
-              <svg className="pointer-events-none absolute right-2.5 text-ink-3" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-            </label>
-            <button onClick={() => useStudio.getState().newFile()} className="h-9 w-9 grid place-items-center rounded-lg text-ink-2 hover:bg-figure hover:text-ink" title="New empty program" aria-label="New empty program">
-              <FilePlus size={17} strokeWidth={1.8} />
-            </button>
+            <Programs />
           </div>
           {showTransport && <div className="flex-1 min-w-0 flex justify-center order-3 md:order-none basis-full md:basis-auto"><Transport /></div>}
           {!showTransport && <span className="flex-1" />}
@@ -236,25 +212,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           )}
           {notice && (
             <Notice kind={notice.kind} text={notice.text}>
+              {notice.link && <Link href={notice.link.href} onClick={() => useStudio.getState().dismissNotice()} className="shrink-0 font-semibold text-control">{notice.link.text}</Link>}
               <button onClick={() => { focusContent(); useStudio.getState().dismissNotice(); }} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
             </Notice>
           )}
-          {replaced && (
-            <Notice kind="info" text={`${replaced.exampleId ? 'Your version of' : 'Your program'} ${replaced.fileName} was replaced.`}>
-              <button onClick={() => { focusContent(); useStudio.getState().undoReplace(); }} className={NOTICE_BUTTON}>Undo</button>
-              <button onClick={() => { focusContent(); useStudio.getState().forgetReplaced(); }} aria-label={`Let go of ${replaced.fileName}`} title="Let go of it" className="mt-0.5 text-ink-3 hover:text-ink"><X size={16} /></button>
-            </Notice>
-          )}
+          <ProgramNotices />
           <div className="flex-1 min-h-0 min-w-0">{children}</div>
         </main>
       </div>
 
       <nav aria-label="Modes" className="md:not-short:hidden grid grid-cols-6 border-t border-rule bg-plate text-plate-ink [--focus:var(--plate-ink)]">
         {MODES.map((m) => {
-          const on = m.href === '/' ? path === '/' : path.startsWith(m.href);
+          const on = markOf(m.href, path);
           const Icon = m.icon;
           return (
-            <Link key={m.href} href={m.href} aria-current={on ? 'page' : undefined}
+            <Link key={m.href} href={m.href} aria-current={on}
               className={`min-h-14 short:min-h-11 -outline-offset-4 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${on ? 'bg-paper text-control [--focus:var(--control)]' : 'text-plate-ink-2'}`}>
               <Icon size={19} strokeWidth={1.8} />{m.label}
             </Link>

@@ -1,0 +1,30 @@
+format = 1
+id = "add-three"
+version = 1
+isa = "mips32"
+title = "Add three numbers"
+topic = "Basics"
+level = "Start here"
+teaches = "An instruction adds two registers, so a longer sum takes another instruction."
+brief = '''
+`$t0`, `$t1` and `$t2` each hold a number. Leave the sum of all three in `$t3`.
+'''
+hints = [
+  "`addu $t3, $t0, $t1` adds two registers and puts the sum in a third.",
+  "An instruction can read the register that it writes.",
+]
+
+[[test]]
+name = "small numbers"
+registers = { "$t0" = 5, "$t1" = 7, "$t2" = 30 }
+registers_after = { "$t3" = 42 }
+
+[[test]]
+name = "with a negative number"
+hidden = true
+registers = { "$t0" = 100, "$t1" = -250, "$t2" = 1 }
+registers_after = { "$t3" = -149 }
+
+[[solution]]
+file = "solution.s"
+name = "Two additions"

@@ -258,6 +258,18 @@ def test_lru_and_fifo_choose_differently():
     assert {w["tag"] - first: w["lru"] for w in ways} == {3: 3, 4: 2, 0: 1, 1: 0}
 
 
+def test_the_instruction_cache_has_its_own_replacement():
+    """Fetches instructions 0, 1, 2 (flushed), 0, 1 (flushed), 3 and 4 into 4 ways: when 4 comes, 0 has been there longest and 2 unused longest."""
+    source = "main: bne $ra, $zero, over\n jal main\n nop\nover: addiu $t0, $zero, 1\n addiu $t0, $zero, 2"
+
+    def kept(**cache):
+        ways = build(source, {"l1i": {"size": 16, "block": 4, "assoc": 4, **cache}}).run()["cache"]["l1i"]["sets"][0]["ways"]
+        return sorted(w["tag"] - (0x00400000 >> 2) for w in ways)
+
+    assert kept() == [0, 1, 3, 4]
+    assert kept(replacement="fifo") == [1, 2, 3, 4]
+
+
 def test_random_replacement_repeats_itself():
     order = [n % 7 for n in range(60)]
     hits, ways = reads(order, replacement="random")
@@ -315,6 +327,9 @@ def test_a_run_that_cannot_be_timed_again_says_that_its_options_are_pending(monk
     assert sim.apply_config({"ex_cycles": {"divide": 9}})["pending"]
     state = sim.get_state()
     assert state["config_pending"] is True and state["config"]["ex_cycles"]["divide"] == 9
+    assert state["counted_with"]["ex_cycles"]["divide"] == 2
+    sim.apply_config({"ex_cycles": {"divide": 5}})      # still counted with the first
+    assert sim.get_state()["counted_with"] == state["counted_with"]
     assert sim.timing.view() == before
     sim.reset()
-    assert "config_pending" not in sim.get_state()
+    assert not {"config_pending", "counted_with"} & set(sim.get_state())

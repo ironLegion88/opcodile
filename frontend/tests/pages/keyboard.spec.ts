@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, open, PAGES, scroll, test } from './test';
 
 const FACTORIAL = '?example=factorial&step=22&input=3';
@@ -9,7 +10,37 @@ test('every page has a title and one main heading of its own', async ({ page }) 
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     titles.add(await page.title());
   }
-  expect([...titles]).toEqual(['Opcodile, a MIPS32 simulator', 'Datapath · Opcodile', 'Memory · Opcodile', 'Run profile · Opcodile', 'Convert · Opcodile', 'Learn · Opcodile']);
+  expect([...titles]).toEqual(['Opcodile, a MIPS32 simulator', 'Datapath · Opcodile', 'Memory · Opcodile', 'Run profile · Opcodile', 'Convert · Opcodile', 'Learn · Opcodile', 'Practice · Opcodile', 'Page not found · Opcodile']);
+});
+
+const ready = (page: Page) => expect(page.locator('header [role=status]')).toHaveText(/^Ready · /, { timeout: 60_000 });
+
+for (const address of ['/no-such-page', '/memory/no-such-page', '/learn-no-such-page']) {
+  test(`${address} is said to be no page`, async ({ page }) => {
+    const reply = await page.goto(address);
+    expect(reply!.status()).toBe(404);
+    expect((await reply!.text()).match(/<title>/g)).toHaveLength(1);
+    await ready(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Modes' }).locator('[aria-current]')).toHaveCount(0);
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
+  });
+}
+
+test('an unknown address leads to Code and Learn, and Back to it', async ({ page }) => {
+  test.slow(); // each of these steps loads the site anew
+  await page.goto('/memory/no-such-page');
+  for (const [link, path] of [['Open Code', '/'], ['Open Learn', '/learn']]) {
+    await ready(page);
+    await page.getByRole('main').getByRole('link', { name: link }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL((url) => url.pathname === path);
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toHaveCount(0);
+    await ready(page);
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+  }
+  await ready(page);
 });
 
 test('the first Tab offers to skip the navigation', async ({ page }) => {
@@ -127,14 +158,14 @@ test('a choice is one stop, and the arrow keys change it', async ({ page }) => {
   await open(page, `/${FACTORIAL}`);
   const row = page.getByRole('row').filter({ hasText: '$sp' });
   await expect(row).toContainText('0x7FFFEF');
-  await page.getByRole('tabpanel').focus();
+  await page.getByRole('tabpanel', { name: 'Registers' }).focus();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('radio', { name: 'Hex' })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('radio', { name: 'Signed', exact: true })).toBeChecked();
   await expect(row).toContainText('21474');
   await page.keyboard.press('Shift+Tab');
-  await expect(page.getByRole('tabpanel')).toBeFocused();
+  await expect(page.getByRole('tabpanel', { name: 'Registers' })).toBeFocused();
 
   await open(page, `/memory${FACTORIAL}`);
   const caches = page.getByRole('radiogroup', { name: 'Cache' });
@@ -144,7 +175,7 @@ test('a choice is one stop, and the arrow keys change it', async ({ page }) => {
   await expect(page.getByLabel('Write policy')).toHaveCount(0);
 });
 
-test('the words of Convert are one choice', async ({ page }) => {
+test('the words of Convert are one choice', async ({ page, browserName }) => {
   await open(page, '/convert');
   const words = page.getByRole('radio', { name: /^Read the bits of/ }), bits = page.getByRole('region', { name: 'Bit fields of the selected word' });
   await words.first().focus();
@@ -153,6 +184,7 @@ test('the words of Convert are one choice', async ({ page }) => {
   await expect(words.nth(1)).toBeFocused();
   await expect(bits).toContainText('lui $at, 0x1001');
   await page.keyboard.press('Shift+Tab');
+  if (browserName === 'firefox') await page.keyboard.press('Shift+Tab'); // it stops at whatever scrolls, here the list
   await expect(page.getByRole('button', { name: '.bin' })).toBeFocused();
   await page.getByRole('row').nth(4).click();
   await expect(words.nth(3)).toBeChecked();

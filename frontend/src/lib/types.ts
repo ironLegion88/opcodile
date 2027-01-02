@@ -112,6 +112,8 @@ export interface SimState {
   config?: SimConfig;
   /** The run was too long to time again, so its pipeline, statistics and caches are those of the configuration before. */
   config_pending?: boolean;
+  /** With `config_pending`: that configuration before, which the run is still timed with until the next load or reset. */
+  counted_with?: SimConfig;
   /** The latest run: an id to compare for equality, or null before the first one. */
   run?: string | null;
 }
@@ -129,6 +131,8 @@ export interface AssembleResult {
   errors: AsmProblem[];
   data_segment: string;
   address_map: Record<string, number>;
+  /** The address of each label. */
+  symbols?: Record<string, number>;
   /** The file of each address, when the program was assembled from several. */
   file_map?: Record<string, string>;
   /** Where execution starts: a global `main`, or null for the first instruction. */

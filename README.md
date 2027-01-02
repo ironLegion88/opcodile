@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/flask-3.1-000000?logo=flask&logoColor=white)
-![Next.js](https://img.shields.io/badge/next.js-15-000000?logo=nextdotjs&logoColor=white)
+![Next.js](https://img.shields.io/badge/next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
 
 <br>
@@ -42,7 +42,7 @@ It's a web app built for people learning computer architecture on their own. The
 ### Look inside
 
 - **Datapath:** the single-cycle datapath, with the wires the current instruction uses drawn in black, asserted control lines in blue, and a table of control signals
-- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with a slider to look at any of its cycles, forwarding on or off, four branch predictors (always not taken, always taken, 1-bit, 2-bit), branches resolved in ID, EX or MEM, and multiplications and divisions as slow as you like
+- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with a slider to look at any of its cycles, forwarding on or off, four branch predictors (always not taken, always taken, 1-bit, 2-bit), branches resolved in ID, EX or MEM, and integer multiplications and divisions as slow as you like
 - **Memory:** the address space by region (text, data, heap, stack, kernel, memory-mapped I/O), words decoded as instructions, and L1 instruction and data cache sets with hit/miss statistics, a miss penalty, and LRU, FIFO or random replacement
 - **Profile:** cycles, CPI, stalls, flushes, cycles lost to cache misses and slow instructions, branch prediction accuracy and cache hit rates for the run
 
@@ -52,9 +52,13 @@ It's a web app built for people learning computer architecture on their own. The
 
 - **Convert:** assemble or disassemble, view words in hex, binary or decimal, read any word bit by bit, and export `.s`, `.hex` or `.bin`
 - **Learn:** eight example programs (procedures and the stack, console I/O, memory and caches, pipeline hazards, floating point), each opening in the editor with breakpoints where the interesting thing happens, plus short guides, a searchable instruction reference, a syscall table and answers to common questions
+- **Practice:** nine short tasks to solve in the editor, from adding three numbers to a loop that wastes no cycles. The simulator runs your program on the values of each test and says what it expected; you can step through the test that failed, ask for a hint, and see which ones you have solved. A link such as `/?challenge=sum-array` opens one
+- Several programs at once, as tabs over the editor, kept in your browser with their breakpoints until you delete them; changing an example makes a program of your own
 - Light and dark themes, a layout that reflows for phones, and shareable deep links such as `/?example=factorial&step=22&input=5&tab=stack`
 
 <img alt="The Convert view: assembly on the left, machine code with pseudo-instruction markers on the right, and the selected word broken into opcode, rs, rt and immediate fields" src="docs/images/convert.png">
+
+<img alt="A challenge on the Code page: the task is to sum an array, the test with three numbers has passed, the one with an empty array has failed because $s0 is 99 instead of 0, and the program is stepping through that test" src="docs/images/practice.png">
 
 ## What the simulator supports
 
@@ -74,9 +78,9 @@ It's a web app built for people learning computer architecture on their own. The
 | Macros | `.macro name (%a, %b)` … `.end_macro` as in MARS: labels are local to each call, macros with different numbers of arguments may share a name, and an argument may be a register, a number, a string, a label or another macro. Also `%macro name(a, b)` … `%end_macro`. Multi-file assembly through the API |
 | Syscalls | 1–17, 30, 34–36 and 40–44 in the MARS/SPIM numbering: print and read for int, float, double, string and char; print an int in hexadecimal, in binary or unsigned; random numbers, the same as MARS's for the same seed; the time; `sbrk`; `exit` and `exit2`. File `open`/`read`/`write`/`close` follow MARS's descriptor rules on in-memory files that last until the program is loaded again; descriptor 0 reads the console and 1 and 2 print to it |
 | Memory map | MARS's: 4 MiB each for text, data, stack and the kernel segments, and the memory-mapped I/O page at `0xFFFF0000`; any other access, or one to the text segment, is an address error. No device is attached to the I/O page yet, so it reads as plain memory |
-| Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID, EX or MEM; the four predictors above; write-allocate L1 instruction and data caches with LRU, FIFO or random replacement; a miss penalty of 0 to 1000 cycles, and 1 to 100 cycles in EX for multiplications and divisions (by default a miss costs nothing and every instruction spends one cycle in EX) |
+| Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID, EX or MEM; the four predictors above; write-allocate L1 instruction and data caches with LRU, FIFO or random replacement; a miss penalty of 0 to 1000 cycles, and 1 to 100 cycles in EX for integer multiplications and divisions (by default a miss costs nothing and every instruction spends one cycle in EX) |
 
-Most programs written for MARS 4.5 assemble and run unchanged. The pseudo-instructions MARS also has expand to the same machine words, so addresses line up too; execution starts at `main` when it is declared `.globl`, as with MARS's start-at-main setting; exceptions stop the program with MARS's messages; and `read_string`, `print_float` and `print_double` store and print exactly as MARS does. The backend tests run [23 complete programs](backend/tests/mars_programs/) and compare their output with MARS's. What is missing is mostly less common instructions, such as the unaligned `lwl`, `lwr`, `swl`, `swr` and `ulw` and the overflow-checking `mulo`. As in MARS's default mode, branch delay slots are not simulated, so `jal` links to PC + 4.
+Most programs written for MARS 4.5 assemble and run unchanged. The pseudo-instructions MARS also has expand to the same machine words, so addresses line up too; execution starts at `main` when it is declared `.globl`, as with MARS's start-at-main setting; exceptions stop the program with MARS's messages; and `read_string`, `print_float` and `print_double` store and print exactly as MARS does. The backend tests run [24 complete programs](backend/tests/mars_programs/) and compare their output with MARS's. What is missing is mostly less common instructions, such as the unaligned `lwl`, `lwr`, `swl`, `swr` and `ulw` and the overflow-checking `mulo`. As in MARS's default mode, branch delay slots are not simulated, so `jal` links to PC + 4.
 
 </details>
 
@@ -92,7 +96,7 @@ Three things differ from MARS 4.5 on purpose. The app says so where each one com
 
 ## Quick start
 
-You need Node.js 20.6 or later (tested with Node 22).
+You need Node.js 20.9 or later (tested with Node 22).
 
 ```bash
 git clone https://github.com/ironLegion88/opcodile.git
@@ -134,7 +138,7 @@ npm run dev:http                           # the app, using that server
 
 ```mermaid
 flowchart LR
-  UI["Next.js app<br/>Code · Datapath · Memory<br/>Profile · Convert · Learn"] --> Store["zustand store"]
+  UI["Next.js app<br/>Code · Datapath · Memory<br/>Profile · Convert · Learn<br/>Practice"] --> Store["zustand store"]
   Store --> Engine["Engine interface<br/>frontend/src/lib/engine/"]
   Engine --> Worker["Web Worker<br/>Python in WebAssembly (Pyodide)"]
   Engine -. "npm run dev:http" .-> Flask["Flask API<br/>backend/app.py"]
@@ -152,7 +156,8 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 
 ```text
 isa/mips32/               instructions.toml, the instruction table; registers.toml; environment.toml, the memory map, exceptions and syscalls; generated table.json and golden.json
-tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; check_pull_request.py points out what a change does beyond its purpose; session_script.py prints the answer to every kind of request
+tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; challenges.py checks the challenges and writes what the pages need of them; check_pull_request.py points out what a change does beyond its purpose; session_script.py prints the answer to every kind of request
+challenges/mips32/        the tasks of Practice with their tests, which the simulator checks. challenges/README.md says how to write one
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    base.py, what an instruction set must provide; bit-field helpers
@@ -168,19 +173,20 @@ backend/
   machine.py              the run loop, breakpoints and console that every instruction set's machine has
   timing_model.py         pipeline and cache timing
   cache_simulator.py      cache levels used by the timing model
+  challenge.py            reads a challenge and checks a program against its tests
   trace.py  tracer.py     execution traces: read, write, check, compare; run a program and record one
   vfs.py                  the files that a program's syscalls open, in memory
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
   isa/                    what the pages need to know of an instruction set, and helpers that read it
     mips32/               MIPS32: generated table, decoder, datapath figure, register panels, editor language, examples, texts of Learn
-  app/                    routes: / (Code), datapath, memory, profile, convert, learn
+  app/                    routes: / (Code), datapath, memory, profile, convert, learn, practice
   components/             editor, inspector, pipeline figure, app shell
   lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, number formats
 frontend/tests/unit/      unit tests of lib/ and isa/ (Vitest)
-frontend/tests/pages/     tests of the built pages in Chrome (Playwright, axe), with reference pictures
+frontend/tests/pages/     tests of the built pages (Playwright, axe) in Chrome, Firefox and WebKit, with reference pictures
 frontend/public/_headers  the headers of the built site, with its content security policy
-docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format, spec/isa-module-v1.md what an instruction set provides
+docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format, spec/isa-module-v1.md what an instruction set provides, spec/challenge-v1.md how to write a challenge
 ```
 
 ## Testing
@@ -201,9 +207,10 @@ npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http
 node scripts/copy-engine.mjs && node scripts/check-core.mjs   # the core in Pyodide vs the reference traces and CPython
 npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine.mjs   # the browser engine, in Chrome
 npm run lint
-npm run build                       # fails on type or lint errors too
+npm run build                       # fails on type errors too
 node --no-warnings scripts/check-site.mjs   # the built site, in Chrome: every example against CPython
 npm run test:pages                  # its pages, in Chrome: keyboard use, axe's accessibility rules, texts, appearance (on Linux)
+npx playwright install firefox webkit && npx playwright test --project=firefox --project=webkit   # the same in Firefox and WebKit, without texts and appearance
 ```
 
 Besides unit tests, the backend suite runs the complete programs in [`backend/tests/mars_programs/`](backend/tests/mars_programs/) (strings, arithmetic, sorting and searching, recursion, procedures and the stack, jump tables, linked data, bit operations and console input) and checks that each prints exactly what MARS 4.5 printed for it. To add a program, put `NN_name.asm` (and `NN_name.in` if it reads input) in that folder and capture its output with `python backend/tests/mars_programs/regenerate.py path/to/Mars4_5.jar NN_name`, then record its trace as below.
@@ -225,10 +232,9 @@ An instruction set is a module, and MIPS32 is the only one so far. [`docs/spec/i
 
 Ideas being explored, roughly in order:
 
-- A public copy, to use without installing anything
 - Map lines of C to the MIPS they compile to
 - More pipeline, hazard and cache policies to compare side by side
-- Guided challenges and progress tracking for self-study, in a section called Opcade
+- More challenges, and ways to compare your program with a solution
 - More instruction sets on the same views, starting with RISC-V (RV32I)
 - A Rust core compiled to WebAssembly, for longer programs
 - RTL (Verilog/VHDL) and FPGA back ends, checked instruction by instruction against the software model
@@ -246,4 +252,4 @@ Issues and pull requests are welcome. Pull requests go to `develop`, not `main`;
 
 ## License
 
-The code is under the [MIT licence](LICENSE), © 2025–2026 Sarthak Rathi. The learning content (the guides, examples and reference text on the Learn page) is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The software and fonts that a built copy contains are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with their licences.
+The code is under the [MIT licence](LICENSE), © 2025–2026 Sarthak Rathi. The learning content (the guides, examples and reference text on the Learn page, and the challenges) is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The software and fonts that a built copy contains are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with their licences.

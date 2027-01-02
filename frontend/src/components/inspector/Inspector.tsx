@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
+import OtherRun from '@/components/ui/OtherRun';
 import { isLive, TABS, useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import Registers from './Registers';
@@ -66,6 +67,7 @@ export default function Inspector() {
         </div>
       </div>
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="relative flex-1 min-h-0 overflow-auto px-5 py-4">
+        {(tab === 'memory' || Panel) && <OtherRun className="mb-3" />}
         {tab === 'registers' && <Registers />}
         {tab === 'stack' && <Stack />}
         {tab === 'memory' && <DataSegment />}

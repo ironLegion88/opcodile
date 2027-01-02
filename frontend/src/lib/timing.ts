@@ -1,6 +1,16 @@
-import type { CacheConfig, CacheState, PipelineState, RunStats, StageName, TraceEntry } from './types';
+import type { CacheConfig, CacheState, PipelineState, RunStats, SimConfig, StageName, TraceEntry } from './types';
 
 // What the pages work out from the answers of the timing model
+
+/** The branch predictors, as the settings name them. */
+export const PREDICTORS: { value: SimConfig['predictor']; label: string }[] = [
+  { value: 'not-taken', label: 'Always not taken' },
+  { value: 'taken', label: 'Always taken' },
+  { value: '1bit', label: '1-bit history' },
+  { value: '2bit', label: '2-bit saturating' },
+];
+/** The name of a predictor inside a sentence. */
+export const predictorName = (p: SimConfig['predictor']) => PREDICTORS.find((o) => o.value === p)?.label.toLowerCase() ?? p;
 
 const STAGES: StageName[] = ['IF', 'ID', 'EX', 'MEM', 'WB'];
 
@@ -77,6 +87,9 @@ export function lostCycles({ cycles, instructions, stalls, flushes, waits }: Run
   const rest = lost.reduce((left, l) => left - l.cycles, cycles - instructions);
   return [...lost, { to: 'Filling the pipeline', cycles: Math.max(0, rest) }];
 }
+
+/** Whether two configurations have the same cache. */
+export const sameCache = (a: SimConfig, b: SimConfig, level: 'l1d' | 'l1i') => JSON.stringify(a[level]) === JSON.stringify(b[level]);
 
 /** The way whose block the next miss in a set replaces. Null if there is an empty way or only one, or if the choice is random. */
 export function nextOut(ways: CacheState['sets'][number]['ways'], replacement: CacheConfig['replacement'] = 'lru'): number | null {

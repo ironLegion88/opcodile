@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { vi, type Mock } from 'vitest';
 import type { Engine, EngineEvents, EngineStatus } from '@/lib/engine/types';
 import type { AssembleResult, ConfigPatch, PipelineState, SimConfig, SimState } from '@/lib/types';
 
@@ -12,7 +12,7 @@ export const machine = (patch: Partial<SimState> = {}): SimState => ({
 /**
  * A simulator of a very small language, to test what the app asks for and what it makes of the answers. Every line that
  * is not blank is one instruction, or two if it starts with "la"; a line with "bad" in it is an error. A program ends
- * after its last instruction. Its methods are mocks, so a test can look at the calls or change an answer.
+ * after its last instruction. It keeps its settings until it is another one. Its methods are mocks, so a test can look at the calls or change an answer.
  */
 export class FakeEngine implements Engine {
   readonly kind = 'browser';
@@ -28,7 +28,8 @@ export class FakeEngine implements Engine {
   status(status: EngineStatus) { this.events.onStatus(status); }
   report(patch: Partial<SimState>) { this.events.onState(this.current = { ...this.current, ...patch }); }
 
-  assemble = vi.fn(async (source: string): Promise<AssembleResult> => {
+  assemble = vi.fn(async (source: string) => this.read(source));
+  private read(source: string): AssembleResult {
     const result: AssembleResult = { machine_code: [], errors: [], data_segment: '', address_map: {}, entry_point: null };
     source.split('\n').forEach((text, i) => {
       if (text.includes('bad')) result.errors.push({ line: i + 1, message: `"${text}" is no instruction` });
@@ -38,18 +39,19 @@ export class FakeEngine implements Engine {
       }
     });
     return result;
-  });
+  }
 
-  load = vi.fn(async (program: AssembleResult) => {
+  load = vi.fn(async (program: AssembleResult) => this.hold(program));
+  private hold(program: AssembleResult): SimState {
     this.length = program.machine_code.length;
-    return this.current = machine({ state: 'loaded' });
-  });
+    return this.current = machine({ state: 'loaded', config: this.current.config });
+  }
 
   step = vi.fn(async (count = 1) => this.moveTo(Math.min((this.current.steps ?? 0) + count, this.length)));
   stepBack = vi.fn(async () => this.moveTo((this.current.steps ?? 0) - 1));
   run = vi.fn(async () => { this.current = { ...this.current, state: 'running' }; });
   pause = vi.fn(async () => this.current = { ...this.current, state: 'paused' });
-  reset = vi.fn(async () => this.current = machine());
+  reset = vi.fn(async () => this.current = machine({ config: this.current.config }));
   state = vi.fn(async () => this.current);
   input = vi.fn<Engine['input']>(async () => this.moveTo((this.current.steps ?? 0) + 1));
   setBreakpoints = vi.fn<Engine['setBreakpoints']>(async () => {});
@@ -58,6 +60,26 @@ export class FakeEngine implements Engine {
   disassemble = vi.fn(async () => ({ assembly_code: '', errors: [] }));
   setConfig = vi.fn(async (config: ConfigPatch): Promise<SimState & { message?: string }> =>
     this.current = { ...this.current, config: { ...this.current.config, ...config } as SimConfig });
+
+  check = vi.fn<Engine['check']>(async () =>
+    ({ status: 'passed', message: null, line: null, expected: null, actual: null, costs: { instructions: 1, cycles: 5, stalls: 0 }, goals: [] }));
+  loadTest = vi.fn<Engine['loadTest']>((source) => Promise.resolve(this.hold(this.read(source)))); // as soon as load(): answers come in order
+
+  /**
+   * From now on it answers as the worker does: one request after another, in the order they were made, each in a message of
+   * its own, and the first one not before `from`. Without this, every answer is there at once.
+   */
+  answerInTurn(from: Promise<unknown> = Promise.resolve()) {
+    let last = from;
+    for (const name of ['assemble', 'load', 'loadTest', 'step', 'run', 'pause', 'reset', 'state', 'setBreakpoints', 'setConfig'] as const) {
+      const mock = this[name] as unknown as Mock<(...args: unknown[]) => Promise<unknown>>, now = mock.getMockImplementation()!;
+      mock.mockImplementation((...args) => {
+        const turn = last.then(() => new Promise((next) => setImmediate(next))), does = turn.then(() => now(...args));
+        last = does.catch(() => {});
+        return does;
+      });
+    }
+  }
 
   private moveTo(steps: number): SimState {
     return this.current = { ...this.current, steps, history_depth: steps, pc: TEXT + 4 * steps, state: steps < this.length ? 'paused' : 'finished' };

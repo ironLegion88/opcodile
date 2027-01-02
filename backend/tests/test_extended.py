@@ -1480,6 +1480,23 @@ def test_step_endpoint_takes_a_count(client):
     assert client.post("/api/simulate/step", json={"count": 0}).status_code == 400
 
 
+def test_challenge_endpoints(client):
+    """What they answer is in test_session.py."""
+    task = {"format": 1, "id": "a-task", "version": 1, "isa": "mips32", "title": "A task", "topic": "Basics", "level": "Core",
+            "teaches": "Something.", "brief": "Do it.", "solution": [{"file": "solution.s", "name": "One"}],
+            "test": [{"name": "one", "registers": {"$a0": 20}, "registers_after": {"$s0": 21}}]}
+    request = {"source": "addiu $s0, $a0, 1", "challenge": task, "test": 0}
+    answer = client.post("/api/challenge/check", json=request)
+    assert answer.status_code == 200 and answer.get_json()["status"] == "passed"
+    assert client.get("/api/simulate/state").get_json()["state"] == "idle"
+    state = client.post("/api/challenge/load", json=request).get_json()
+    check_contract(state)
+    assert state["state"] == "loaded" and state["registers"][4] == 20
+    for route in ("check", "load"):
+        assert client.post(f"/api/challenge/{route}", json={**request, "test": 1}).status_code == 400
+        assert client.post(f"/api/challenge/{route}", data="{").status_code == 400
+
+
 def test_state_endpoint_matches_contract(client):
     check_contract(client.get("/api/simulate/state").get_json())
     load_via_api(client, UNDO_PROG)

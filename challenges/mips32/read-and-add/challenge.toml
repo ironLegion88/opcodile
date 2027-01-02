@@ -1,0 +1,33 @@
+format = 1
+id = "read-and-add"
+version = 1
+isa = "mips32"
+title = "Read and add"
+topic = "Console I/O"
+level = "Core"
+teaches = "A program reads and prints by asking the system: the number of the service goes in `$v0`, and a number that it reads comes back there."
+brief = '''
+Read two whole numbers from the console and print their sum, and nothing else.
+
+For 5 and 7 the program prints `12`.
+'''
+hints = [
+  "Service 5 reads a whole number, and service 1 prints the one in `$a0`.",
+  "Where is the first number after the second one has been read?",
+]
+guide = "console"
+
+[[test]]
+name = "5 and 7"
+input = ["5", "7"]
+output = "12"
+
+[[test]]
+name = "a negative number"
+hidden = true
+input = ["-20", "3"]
+output = "-17"
+
+[[solution]]
+file = "solution.s"
+name = "Keep the first number"

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CornerDownLeft } from 'lucide-react';
 import { wanted } from '@/lib/format';
+import OtherRun from '@/components/ui/OtherRun';
 import { isLive, useIsa, useStudio } from '@/lib/store';
 
 export default function Console() {
@@ -18,7 +19,7 @@ export default function Console() {
   const kind = sim?.input_kind ?? null;
   const output = sim?.output ?? '';
   const kept = useStudio((s) => s.seed);
-  const seed = kept ?? sim?.random_seed;
+  const seed = kept ?? sim?.random_seed, mine = useStudio((s) => !s.loaded || s.loaded.doc === s.doc);
 
   // Not while the arrow keys go along the tabs: they would end here
   useEffect(() => { if (waiting && !document.activeElement?.matches('#tab-console:focus-visible')) inputRef.current?.focus(); }, [waiting]);
@@ -35,6 +36,7 @@ export default function Console() {
 
   return (
     <div className="flex flex-col gap-3 h-full min-h-[220px]">
+      <OtherRun />
       <pre ref={logRef} role="log" aria-label="Program output" tabIndex={0}
         className="flex-1 min-h-[140px] m-0 p-3 rounded-lg border border-rule bg-sheet mono text-[13.5px] leading-6 whitespace-pre-wrap break-words overflow-auto">
         {!!sim?.output_dropped && <span className="block mb-2 text-ink-3 font-sans text-[12.5px]">The first {sim.output_dropped.toLocaleString('en-US')} characters are no longer kept.</span>}
@@ -42,7 +44,7 @@ export default function Console() {
         {sim?.state === 'finished' && <span className="block mt-2 text-ink-3 font-sans text-[12.5px]">{sim.termination_reason ?? `Program finished${sim.exit_code !== null && sim.exit_code !== undefined ? ` with exit code ${sim.exit_code}` : ''}.`}</span>}
         {sim?.state === 'error' && sim.error && <span className="block mt-2 text-correction font-sans text-[13px]">{sim.error}</span>}
       </pre>
-      {seed !== undefined && seed !== null && (
+      {mine && seed !== undefined && seed !== null && (
         <label className="self-start inline-flex items-center gap-2 text-[13px] text-ink-2 cursor-pointer">
           <input type="checkbox" checked={kept !== null} onChange={(e) => useStudio.getState().setSeed(e.target.checked ? seed : null)} className="w-4 h-4 accent-[var(--plate)]" />
           <span>Same random numbers in every run <span className="text-ink-3">(seed {seed})</span></span>

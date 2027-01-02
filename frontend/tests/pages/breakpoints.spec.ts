@@ -1,12 +1,12 @@
-import { expect, open, test } from './test';
+import { expect, kept, open, test } from './test';
 
 test('a breakpoint stays with its line when the program is edited', async ({ page }) => {
   await open(page, '/?example=factorial'); // it has one on line 20
   // With the text, so that a failure tells a lost line from a breakpoint that stayed behind
-  const saved = () => page.evaluate(() => {
-    const { source, breakpoints } = JSON.parse(localStorage.getItem('mips-studio.source.v1')!) as { source: string; breakpoints: number[] };
-    return { breakpoints, start: source.split('\n').slice(0, 3) };
-  });
+  const saved = async () => {
+    const program = await kept(page);
+    return program && { breakpoints: program.breakpoints, start: program.source.split('\n').slice(0, 3) };
+  };
   const edited = { breakpoints: [22], start: ['# a line above', '# and another', '# factorial.s: recursive n! with stack frames'] };
   const marks = page.locator('.monaco-editor .bp-glyph');
   await page.locator('.monaco-editor .view-lines').click();

@@ -1,5 +1,6 @@
+import type { ChallengeSpec } from '../../isa/challenge';
 import type { AssembleResult, ConfigPatch, PipelineState, SimState } from '../types';
-import { EngineError, type DisassembleResult, type Engine, type EngineEvents, type EngineStatus, type MemoryWindow } from './types';
+import { EngineError, type DisassembleResult, type Engine, type EngineEvents, type EngineStatus, type MemoryWindow, type TestResult } from './types';
 
 /** What scripts/copy-engine.mjs wrote into public/engine: two directories, and how many bytes the worker reports as it downloads. */
 export interface EngineFiles { pyodide: string; core: string; bytes: number }
@@ -23,7 +24,7 @@ export class BrowserEngine implements Engine {
   private early: object[] = [];
   private lastId = 0;
   private active: string | null = null;
-  /** Runs whose last state arrived, or that a load, reset or pause ended: their states are dropped. */
+  /** Runs whose last state arrived, or that a load, loadTest, reset or pause ended: their states are dropped. */
   private over = new Set<string>();
   private silence: ReturnType<typeof setTimeout> | null = null;
 
@@ -62,6 +63,8 @@ export class BrowserEngine implements Engine {
   pipeline(cycle: number) { return this.request<PipelineState>('pipeline', { cycle }); }
   memory(addr: number, words: number) { return this.request<MemoryWindow>('memory', { addr: addr >>> 0, words }); }
   setConfig(c: ConfigPatch) { return this.request<SimState & { message?: string }>('config', c); }
+  check(source: string, challenge: ChallengeSpec, test: number) { return this.request<TestResult>('check', { source, challenge, test }); }
+  loadTest(source: string, challenge: ChallengeSpec, test: number) { return this.ending('load_test', { source, challenge, test }); }
 
   async run() {
     this.active = (await this.request<{ run: string }>('run')).run;

@@ -1,0 +1,36 @@
+format = 1
+id = "sum-array"
+version = 1
+isa = "mips32"
+title = "Sum an array"
+topic = "Basics"
+level = "Start here"
+teaches = "An array is words at addresses 4 bytes apart: a loop moves an address along it."
+brief = '''
+`$a0` holds the address of the first word of an array, and `$a1` how many words it has.
+Leave their sum in `$s0`.
+
+An array can be empty: then the sum is 0.
+'''
+hints = [
+  "What changes each time round the loop, and what stays the same?",
+  "The next word is 4 bytes after this one. Which register can move along?",
+  "Before the first load, find out whether there is a word to load at all.",
+]
+
+[[test]]
+name = "three numbers"
+data.numbers = [3, -4, 5]
+registers = { "$a0" = "@numbers", "$a1" = 3 }
+registers_after = { "$s0" = 4 }
+
+[[test]]
+name = "an empty array"
+hidden = true
+data.numbers = [99]
+registers = { "$a0" = "@numbers", "$a1" = 0 }
+registers_after = { "$s0" = 0 }
+
+[[solution]]
+file = "solution.s"
+name = "A pointer and a counter"

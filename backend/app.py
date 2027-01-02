@@ -101,6 +101,18 @@ def handle_simulate_load():
     return answer_body("load")
 
 
+@app.route('/api/challenge/check', methods=['POST'])
+def handle_check():
+    """What one test of a challenge says about a program: {source, challenge, test}. The machine stays as it is."""
+    return answer_body("check")
+
+
+@app.route('/api/challenge/load', methods=['POST'])
+def handle_load_test():
+    """Loads a program as a test begins it: {source, challenge, test}. Ends a run in progress."""
+    return answer_body("load_test")
+
+
 @app.route('/api/simulate/step', methods=['POST'])
 def handle_simulate_step():
     """Executes one instruction, or up to {count} of them."""

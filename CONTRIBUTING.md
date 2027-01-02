@@ -5,6 +5,7 @@ Bug reports, ideas and pull requests are welcome. This page says how changes rea
 ## Before you start
 
 - Comment on the issue before you start, so that nobody does the same work twice. Issues labelled `good first issue` are a good place to begin.
+- An issue is closed when its fix is merged into `develop`. The label `in next release` means that the fix is not on the site yet.
 - For a new feature or a larger change, open an issue first and wait for a reply. A small fix can go straight to a pull request.
 - For a bug, give the shortest program that shows it, what you expected and what happened. If MARS 4.5 does something else, say what it does.
 
@@ -55,4 +56,4 @@ You may use them. Say so in the pull request, not in the commit messages. Read a
 
 ## Licence
 
-By contributing you agree that your work is published under the project's licences: [MIT](LICENSE) for the code, and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the learning content on the Learn page. Send only work that you have the right to give.
+By contributing you agree that your work is published under the project's licences: [MIT](LICENSE) for the code, and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the learning content on the Learn page and the challenges. Send only work that you have the right to give.

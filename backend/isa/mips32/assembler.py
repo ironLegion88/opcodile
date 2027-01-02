@@ -914,6 +914,7 @@ class MipsAssembler:
             "errors": self.errors,
             "data_segment": hex_data,
             "address_map": self.address_to_line_map,
+            "symbols": self.symbol_table,
             "entry_point": self._entry_point() if not self.errors else None,
         }
         if not isinstance(payload, str):

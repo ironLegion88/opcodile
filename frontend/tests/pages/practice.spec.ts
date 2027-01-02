@@ -1,0 +1,207 @@
+import type { Page } from '@playwright/test';
+import { expect, kept, open, programs, replace, test, write } from './test';
+
+const MINE = '.text\nmain:\n  addiu $t0, $zero, 42\n';
+/** Adds up an array, and one word even if there is none. */
+const WRONG = '.text\nli $s0, 0\nloop:\nlw $t0, 0($a0)\naddu $s0, $s0, $t0\naddiu $a0, $a0, 4\naddiu $a1, $a1, -1\nbgtz $a1, loop\n';
+const RIGHT = '.text\nli $s0, 0\nloop:\nblez $a1, done\nlw $t0, 0($a0)\naddu $s0, $s0, $t0\naddiu $a0, $a0, 4\naddiu $a1, $a1, -1\nb loop\ndone:\n';
+
+const section = (page: Page) => page.getByRole('region', { name: 'Challenge: ' });
+const status = (page: Page) => page.locator('header [role=status]');
+const text = (page: Page) => page.locator('.monaco-editor .view-lines');
+const goTo = (page: Page, name: string) => page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name, exact: true }).click();
+
+/** Opens a challenge from the list, without loading the page anew. */
+async function pick(page: Page, title: string) {
+  if (new URL(page.url()).pathname !== '/learn') await goTo(page, 'Learn');
+  await page.getByRole('main').getByRole('link', { name: 'Practice', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Practice' })).toBeVisible();
+  await page.getByRole('link', { name: `Open ${title}` }).click();
+  await expect(page.getByRole('region', { name: `Challenge: ${title}` })).toBeVisible();
+  await expect(text(page)).toBeVisible();
+}
+
+test('a challenge is opened from the list, checked, stepped through and solved', async ({ page }) => {
+  await open(page, '/practice');
+  await expect(page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name: 'Learn', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
+  const row = page.getByRole('list', { name: 'Challenges' }).getByRole('listitem').filter({ hasText: 'Sum an array' });
+  await expect(row).not.toContainText(/Started|Solved/);
+  await row.getByRole('link', { name: 'Open Sum an array' }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/' && url.search === '');
+  await expect(programs(page).locator('option:checked')).toHaveText('sum-array.s');
+
+  const check = section(page).getByRole('button', { name: 'Check' }), tests = section(page).getByRole('list', { name: 'Tests' }).getByRole('listitem');
+  await expect(tests).toHaveText([/^Not run.*three numbers/, /^Not run.*an empty array/]);
+  await expect(tests.first()).toContainText('numbers: 3, -4, 5');
+  await expect(section(page).getByRole('button', { name: 'Show a hint' })).toHaveCount(0);
+
+  await replace(page, WRONG);
+  await check.focus();
+  await page.keyboard.press('Enter');
+  await expect(section(page).getByRole('status')).toHaveText('1 of 2 tests passed. “an empty array” failed.');
+  await expect(check).toBeFocused();
+  await expect(tests).toHaveText([/^Passed.*three numbers/, /^Failed.*an empty array/]);
+  await expect(tests.first()).not.toContainText('numbers: 3, -4, 5'); // only the first one that failed is open
+  await expect(tests.last()).toContainText('$s0 is 99, expected 0.');
+  await expect(tests.last()).toContainText('numbers: 99');
+
+  await section(page).getByRole('button', { name: 'Show a hint' }).click();
+  await expect(section(page).getByRole('list', { name: 'Hints' }).getByRole('listitem')).toHaveCount(1);
+  await section(page).getByRole('button', { name: 'Next hint (2 of 3)' }).click();
+  await expect(section(page).getByRole('list', { name: 'Hints' }).getByRole('listitem')).toHaveCount(2);
+  await page.keyboard.press('Tab'); // the focus is at the hint, before the next button
+  await page.keyboard.press('Enter');
+  await expect(section(page).getByRole('list', { name: 'Hints' }).getByRole('listitem').last()).toBeFocused(); // with its button gone
+  await tests.last().getByRole('button', { name: /^See line \d$/ }).click();
+  await expect(page.locator('.monaco-editor .active-line-number')).toHaveText('5');
+
+  // The machine is at that test, and Reset goes back to it
+  const through = tests.last().getByRole('button', { name: 'Step through this test' });
+  await through.click();
+  await expect(status(page)).toHaveText(/^Loaded · stopped before line 2/);
+  await expect(through).toBeEnabled(); // until then the page ignores Run and Step
+  await page.keyboard.press('F10');
+  await expect(status(page)).toHaveText(/ · step 1$/);
+  await page.keyboard.press('F10');
+  await expect(status(page)).toHaveText(/ · step 2$/);
+  await expect(page.getByRole('row').filter({ hasText: '$t0' })).toContainText('0x00000063');
+
+  await replace(page, RIGHT);
+  await expect(section(page).getByText('You have changed the program since this check.')).toBeVisible();
+  await check.click();
+  await expect(section(page).getByRole('status')).toHaveText('All 2 tests passed.');
+  await expect(section(page)).toContainText('An array is words at addresses 4 bytes apart');
+  await expect(section(page).getByText('Solved', { exact: true })).toBeVisible();
+
+  await section(page).getByRole('link', { name: 'All challenges' }).click();
+  await expect(row).toContainText('Solved, 20 instructions');
+  await page.reload();
+  await expect(row).toContainText('Solved, 20 instructions');
+  await row.getByRole('link', { name: 'Open Sum an array' }).click();
+  await expect(text(page)).toContainText('blez');
+  await section(page).getByRole('link', { name: 'How long is a text' }).click(); // the next one
+  await expect(page.getByRole('region', { name: 'Challenge: How long is a text' })).toBeVisible();
+  await expect(programs(page).locator('option:checked')).toHaveText('string-length.s');
+});
+
+test('a link opens a challenge beside the learner\'s programs, and says so if there is none', async ({ page }) => {
+  await open(page, '/');
+  await write(page, 'mine.s', MINE);
+  await open(page, '/');
+  for (const id of ['sum-array', 'mips32/sum-array']) {
+    await open(page, `/?challenge=${id}`);
+    await expect(section(page)).toContainText('Sum an array');
+    await expect(programs(page).locator('optgroup[label="Open programs"] option')).toHaveText(['factorial.s', 'mine.s', 'sum-array.s']);
+    await expect.poll(() => new URL(page.url()).search).toBe('');
+  }
+  await programs(page).selectOption({ label: 'mine.s' });
+  await expect(section(page)).toHaveCount(0);
+
+  await open(page, '/?challenge=no-such-challenge');
+  const notice = page.getByRole('main').getByRole('alert').filter({ hasText: 'There is no challenge called “no-such-challenge”. All challenges are on Practice.' });
+  await expect(notice).toBeVisible();
+  await expect(programs(page).locator('option:checked')).toHaveText('mine.s');
+  await notice.getByRole('link', { name: 'See the challenges' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Practice' })).toBeVisible();
+  await page.goBack();
+  await expect(text(page)).toContainText('42');
+});
+
+for (const all of [false, true]) {
+  test(`Undo does not bring back a challenge that was deleted on another page${all ? ' with all other work' : ''}`, async ({ page }) => {
+    await open(page, '/learn');
+    await pick(page, 'Sum an array');
+    await replace(page, WRONG);
+    await expect.poll(async () => (await kept(page))?.source).toBe(WRONG);
+    await goTo(page, 'Memory');
+    await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
+    await page.getByRole('button', { name: 'Program menu' }).click();
+    if (all) {
+      await page.getByRole('menuitem', { name: /^Delete programs and reset/ }).click();
+      await page.getByRole('button', { name: 'Delete and reset' }).click();
+    } else await page.getByRole('menuitem', { name: 'Delete sum-array.s' }).click();
+    await expect(programs(page).getByText('sum-array.s')).toHaveCount(0);
+
+    await pick(page, 'Sum an array');
+    await expect(text(page)).toContainText('Leave the sum in');
+    await page.locator('.monaco-editor textarea').first().focus();
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('# new'); // so that whatever Undo did is there by now
+    await expect(text(page)).toContainText('# new');
+    await expect(text(page)).toContainText('Leave the sum in');
+    await expect(text(page)).not.toContainText('bgtz');
+    expect((await kept(page))?.source).not.toContain('bgtz');
+  });
+}
+
+test('a challenge can be started over, which can be taken back', async ({ page }) => {
+  await open(page, '/?challenge=sum-array');
+  const again = section(page).getByRole('button', { name: 'Start over' });
+  await expect(again).toHaveCount(0);
+  await replace(page, WRONG);
+  await again.click();
+  await expect(section(page).getByRole('heading', { name: 'Sum an array' })).toBeFocused();
+  await expect(text(page)).not.toContainText('bgtz');
+  await expect(text(page)).toContainText('Leave the sum in');
+  await expect(programs(page).locator('optgroup[label="Open programs"] option')).toHaveText(['factorial.s', 'sum-array.s']);
+  await page.getByRole('main').getByRole('alert').filter({ hasText: 'sum-array.s is back at its start.' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(text(page)).toContainText('bgtz');
+  await expect(again).toBeVisible();
+  expect((await kept(page))?.source).toBe(WRONG);
+});
+
+test('a line in a result leads to that line of the program', async ({ page }) => {
+  await open(page, '/?challenge=one-too-many');
+  await section(page).getByRole('button', { name: 'Check' }).click();
+  const line = section(page).getByRole('listitem').getByRole('button', { name: /^Line \d+$/ }).first();
+  const n = (await line.innerText()).slice(5);
+  await line.click();
+  await expect(page.locator('.monaco-editor .active-line-number')).toHaveText(n);
+  await expect(page.locator('.monaco-editor :focus')).toHaveCount(1);
+});
+
+test('the settings of a challenge cannot be changed while the machine holds it', async ({ page }) => {
+  await open(page, '/');
+  await write(page, 'mine.s', MINE);
+  await open(page, '/?challenge=no-stalls');
+  const says = page.getByText('“Waste no cycles” is measured with these settings'), forwarding = page.getByRole('checkbox', { name: 'Forwarding' });
+  await expect(section(page)).toContainText('Cycles are counted with forwarding on, branch predictor always not taken');
+  await goTo(page, 'Datapath');
+  await expect(forwarding).toBeEnabled(); // opening it changes nothing
+  await page.keyboard.press('F10');
+  await expect(status(page)).toHaveText(/ · step 1$/);
+  await expect(says).toBeVisible();
+  await expect(forwarding).toBeDisabled();
+  await goTo(page, 'Memory');
+  await expect(says).toBeVisible();
+  await expect(page.getByLabel('Size')).toBeDisabled();
+  await programs(page).selectOption({ label: 'mine.s' });
+  await expect(says).toBeVisible();
+  await page.keyboard.press('F10');
+  await expect(status(page)).toHaveText(/step 1$/);
+  await expect(says).toHaveCount(0);
+  await expect(page.getByLabel('Size')).toBeEnabled();
+});
+
+test('the section folds and its tests open with the keyboard, and both stay so on the way back', async ({ page }) => {
+  await open(page, '/?challenge=sum-array');
+  const fold = section(page).getByRole('button', { name: 'Task and tests' }), tests = section(page).getByRole('list', { name: 'Tests' });
+  const second = tests.getByRole('button', { name: /an empty array$/ });
+  await second.focus();
+  await page.keyboard.press('Enter');
+  await expect(second).toHaveAttribute('aria-expanded', 'true');
+  await expect(tests).toContainText('You see its values if it fails.');
+  await fold.focus();
+  await page.keyboard.press('Enter');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(tests).toHaveCount(0);
+  await section(page).getByRole('button', { name: 'Check' }).click();
+  await expect(section(page).getByRole('status')).toBeVisible();
+  await expect(section(page).getByRole('status')).not.toBeEmpty();
+  await goTo(page, 'Memory');
+  await expect(page.getByRole('navigation', { name: 'Address space' })).toBeVisible();
+  await goTo(page, 'Code');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+});

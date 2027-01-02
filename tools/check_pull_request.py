@@ -37,6 +37,7 @@ GENERATED = {   # what is generated: what it comes from
     "frontend/src/isa/mips32/table.generated.ts": ("isa/", "tools/gen_isa.py"),
     "isa/mips32/table.json": ("isa/mips32/instructions.toml", "isa/mips32/registers.toml", "isa/mips32/environment.toml", "tools/gen_isa.py"),
     "isa/mips32/golden.json": ("isa/mips32/instructions.toml", "tools/gen_isa.py"),
+    "frontend/src/isa/mips32/challenges.generated.ts": ("challenges/mips32/", "backend/", "isa/", "tools/challenges.py"),
     "conformance/mips32/traces/": ("backend/", "isa/", "conformance/mips32/programs/", "tools/traces.py"),
 }
 SENSITIVE = re.compile(r"\.github/|frontend/scripts/|LICENSE$|(.*/)?(\.gitattributes|\.npmrc|package(-lock)?\.json|[^/]*\.config\.[cm]?[jt]s|wrangler\.jsonc|_headers"

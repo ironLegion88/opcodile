@@ -15,7 +15,7 @@ npm run dev -- --port 3000     # serves http://localhost:3000
 
 `npm run build` exports the app as plain files to `out/`, and `npm start` serves them at port 3000 with Cloudflare's local server (`wrangler.jsonc`, Node.js 22.19 or later), which applies the headers in `public/_headers` as the real one does. A change that loads something new, such as a script from another address, may need a change to the content security policy there; `npm run dev` does not apply it.
 
-A site that is not at the root of its address needs to know where it is: `BASE_PATH=/opcodile npm run build` makes one for `https://example.org/opcodile/`, whose files are those in `out/`.
+A site that is not at the root of its address needs to know where it is: `BASE_PATH=/opcodile npm run build` makes one for `https://example.org/opcodile/`, whose files are those in `out/`. Git Bash on Windows turns `/opcodile` into a path on the disk; there, put `MSYS_NO_PATHCONV=1` before the command.
 
 ## Check it
 
@@ -28,7 +28,7 @@ node --no-warnings scripts/check-site.mjs    # opens every page and runs every e
 npm run test:pages                            # its pages in Chrome: keyboard, accessibility (axe), appearance; in tests/pages
 ```
 
-`npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all of these, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+`npm run build` type-checks as well, so it fails on anything the first command reports. CI runs all of these, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
 
 What the pages say is kept as text in `tests/pages/reference/texts-*.txt`, for an integer program, a floating-point program and one that stops with an exception. When a text is meant to change, run `npm run test:pages -- texts --update-snapshots`, read the diff and commit it.
 

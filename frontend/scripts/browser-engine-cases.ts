@@ -4,9 +4,13 @@
  */
 import assert from 'assert/strict';
 import { BrowserEngine, type EngineFiles } from '../src/lib/engine/browser';
-import { Client, contract, limited, PROGRAMS, refusal } from './engine-contract';
+import { Client, contract, DOUBLE, limited, PROGRAMS, refusal } from './engine-contract';
 
 const phases = (client: Client) => client.statuses.map((s) => s.phase).filter((p, i, all) => p !== all[i - 1]);
+
+/** What a check may take here, while other engines run beside it. Nothing else is answered meanwhile. */
+const LONGEST_CHECK_MS = 8000;
+const measured: string[] = [];
 
 const cases: { name: string; check: (at: (base: string) => BrowserEngine) => Promise<void> }[] = [
   {
@@ -52,6 +56,24 @@ const cases: { name: string; check: (at: (base: string) => BrowserEngine) => Pro
       assert.equal((await answer).words.length, 4);
       assert.deepEqual(client.statuses[client.statuses.length - 1], { phase: 'ready', fresh: false });
       client.engine.dispose();
+    },
+  },
+  {
+    name: 'a check of an endless loop leaves time for a pause',
+    check: async (at) => {
+      const client = new Client(at('/engine/'));
+      const { engine } = client;
+      await client.open(PROGRAMS.endless);
+      await engine.run();
+      const began = performance.now();
+      const result = engine.check('double:\n    lw $t0, 0($sp)\n    addu $t1, $t0, $t1\n    j double\n', DOUBLE, 0);
+      const pause = engine.pause();
+      assert.match((await result).message!, /^Still running after 20,000 instructions, going round lines 2 to 4/);
+      const took = Math.round(performance.now() - began);
+      await pause;
+      measured.push(`a check of 20,000 instructions took ${took} ms`);
+      assert(took < LONGEST_CHECK_MS, `it took ${took} ms`);
+      engine.dispose();
     },
   },
   {
@@ -105,5 +127,5 @@ export async function run(files: EngineFiles, only: string, together = 4) {
       try { await limited(next.body); } catch (e) { failures.push(`${next.name}\n    ${(e as Error).message}`); }
     }
   }));
-  return { count, failures };
+  return { count, failures, measured };
 }

@@ -17,8 +17,10 @@ async function steady(page: Page) {
   await page.mouse.move(0, 0);
 }
 
+const SCREENS = [{ screen: 'desktop', width: 1440, theme: 'light' }, { screen: 'phone', width: 390, theme: 'dark' }];
+
 for (const [path, name] of Object.entries(PAGES)) {
-  for (const { screen, width, theme } of [{ screen: 'desktop', width: 1440, theme: 'light' }, { screen: 'phone', width: 390, theme: 'dark' }]) {
+  for (const { screen, width, theme } of SCREENS) {
     test(`${name} looks as before on a ${screen}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await open(page, `${path}?example=factorial&step=22&input=3&theme=${theme}`);
@@ -33,4 +35,18 @@ for (const [path, name] of Object.entries(PAGES)) {
       await expect(page).toHaveScreenshot(`${name.toLowerCase()}-${screen}.png`);
     });
   }
+}
+
+for (const { screen, width, theme } of SCREENS) {
+  test(`a challenge looks as before on a ${screen}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, `/?challenge=no-stalls&theme=${theme}`);
+    const section = page.getByRole('region', { name: 'Challenge: ' });
+    await section.getByRole('button', { name: 'Check' }).click();
+    await expect(section.getByText('Goal missed')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await steady(page);
+    await page.locator('#content').evaluate((el) => { el.scrollTop = 0; });
+    await expect(page).toHaveScreenshot(`challenge-${screen}.png`);
+  });
 }

@@ -6,6 +6,8 @@ Differences from MARS
 Questions
 Learn MIPS by watching it run
 Every example opens in Code with breakpoints set where the interesting thing happens. Step through it, rewind when you lose the thread, and check the guides when something surprises you.
+Practice
+9 short tasks to solve in the editor. The simulator checks your program and shows what each test expected.
 Examples
 All
 Procedures & stack
@@ -307,6 +309,8 @@ What is the difference between Step and Run?
 Step executes exactly one instruction and stops, so you can read what changed. Run keeps executing until the program ends, asks for input, or reaches a breakpoint. Press Run again to continue from where it stopped.
 How far back can I step?
 Up to the last 1,000 instructions. Each step back undoes the registers, memory, pipeline timing and cache state of one instruction exactly. Older history is dropped so long loops stay fast.
+Where are my programs kept?
+In this browser, on this computer, until you delete them; nothing is sent anywhere. The list at the top shows all of them, and changing an example makes a program of your own. Clearing the browser’s data or a private window takes them away, and Safari does so after a week without a visit, so download what you want to keep. On a computer that others use too, the menu beside the list can delete all your work.
 My program stopped with an address error. Why?
 lw and sw need an address that is a multiple of 4, and lh and sh a multiple of 2, and nothing below 0x00400000 can be read or written, so a null pointer fails. The processor raises an exception instead of guessing: Coprocessor 0 records the cause, BadVAddr holds the address that failed, and with no exception handler loaded the program stops there. Check the base register and the offset.
 Why does the console say it is waiting?

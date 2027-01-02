@@ -39,7 +39,7 @@ export function useCycle(): CycleView {
     }));
   useEffect(() => () => asker.forget(), [asker, present, running]);
   // A run that is refused leaves the state as it was, and nobody would ask for the cycle again
-  useEffect(() => { if (running) setLook(null); }, [running]);
+  if (running && look) setLook(null);
 
   const current = !running && look?.of === present ? look : null;
   const choose = (cycle: number) => {

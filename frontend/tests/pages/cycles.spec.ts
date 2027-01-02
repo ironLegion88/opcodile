@@ -19,7 +19,7 @@ test('the slider shows any cycle of the diagram, and the program stays where it 
   await open(page, AT_18);
   const next = page.getByRole('heading', { level: 1 }), datapath = page.getByRole('img', { name: /^Single-cycle datapath/ });
   const stage = (n: number) => page.getByRole('list', { name: /^Pipeline occupancy/ }).getByRole('listitem').nth(n);
-  const [instruction, figure] = [await next.innerText(), await datapath.getAttribute('aria-label')];
+  const [instruction, figure] = [(await next.textContent())!, await datapath.getAttribute('aria-label')];
   await shows(page, 18);
   await expect(slider(page)).toHaveAttribute('min', '5');
   await expect(slider(page)).toHaveAttribute('max', '23');
