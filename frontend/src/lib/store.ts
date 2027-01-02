@@ -4,9 +4,9 @@ import { create } from 'zustand';
 import { isProgramKey, openDocuments, visible, type Doc, type DocId, type Documents, type Kept, type Removed, type Solved } from './documents';
 import { createEngine, EngineError, type EngineStatus, type TestResult } from './engine';
 import { challengeInLink, challengeOf, isaOf } from '@/isa';
-import { STOP_AFTER } from '@/isa/challenge';
+import { nameOf, STOP_AFTER, type ChallengeEntry } from '@/isa/challenge';
 import { measuredTest } from './challenge';
-import { LARGEST_FILE, textIn, withoutResult } from './saved-file';
+import { LARGEST_FILE, textIn, utf8In, withoutResult } from './saved-file';
 import type { AsmProblem, AssembleResult, ConfigPatch, SimConfig, SimState } from './types';
 
 /** The inspector's tabs for what every machine has. The instruction set adds its own: IsaModule.panels. */
@@ -26,7 +26,7 @@ export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
  */
 export interface Listed {
   id: DocId; name: string; label: string; unsaved: boolean; changed: number;
-  /** The challenge that it is for, by the name that `challengeOf` takes. */
+  /** The challenge that it is for, by the name that `challengeIn` takes. */
   challenge: string | null;
 }
 
@@ -72,7 +72,7 @@ const NO_WORK: Work = { assembled: null, assembledFor: null, problems: [], answe
 /** What the machine was loaded with: whose program, its name and text, what the assembler made of it, and its seed. */
 export interface Loaded {
   doc: DocId; name: string; source: string; result: AssembleResult; seed: number | null;
-  /** The challenge, by the name that `challengeOf` takes, and its test that the program is at; null if it is for none. */
+  /** The challenge, by the name that `challengeIn` takes, and its test that the program is at; null if it is for none. */
   challenge: { id: string; test: number } | null;
 }
 
@@ -90,7 +90,7 @@ interface Store {
   unsaved: ReturnType<Documents['unsaved']>;
   /** The program that was deleted last, until it is brought back or let go. */
   deleted: Deleted | null;
-  /** The challenge that the program in the editor is for, by the name that `challengeOf` takes; null if it is for none. */
+  /** The challenge that the program in the editor is for, by the name that `challengeIn` takes; null if it is for none. */
   challenge: string | null;
   /** The number of the test that Run, Step and Reset start from, if it is for one. */
   test: number;
@@ -101,6 +101,8 @@ interface Store {
   folded: boolean;
   /** The solved challenges by their names. */
   solved: Record<string, Solved>;
+  /** The challenges that the learner has opened from files, which the browser keeps. */
+  fromFiles: ChallengeEntry[];
 
   assembled: AssembleResult | null;
   assembledFor: string | null;
@@ -142,8 +144,13 @@ interface Store {
   show: (id: DocId) => void;
   openExample: (id: string) => void;
   newFile: () => void;
-  /** Opens a program from the computer beside the other ones. One that was saved with a result is the draft for its challenge. */
-  openFile: (file: File) => Promise<void>;
+  /**
+   * Opens a program from the computer beside the other ones, and says whether it did. One that was saved with a result is
+   * the draft for its challenge. A file whose name ends with .toml is a challenge, which the browser keeps from now on.
+   */
+  openFile: (file: File) => Promise<boolean>;
+  /** Forgets a challenge from a file. The learner's program for it stays, and so does that it is solved, if the file is opened again. */
+  removeChallenge: (name: string) => void;
   /** Opens the learner's draft for a challenge beside the other programs, or what it starts with. False if there is no such challenge. */
   openChallenge: (id: string) => boolean;
   /** Chooses the test that Run, Step and Reset start from. */
@@ -259,11 +266,18 @@ let ownConfig: SimConfig | null = null;
  */
 let givenConfig: SimConfig | null | undefined;
 
-/** The settings that a challenge brings for the machine; null if it leaves the learner's. */
-const timingOf = (loaded: Loaded | null): SimConfig | null => (loaded?.challenge && challengeOf(loaded.challenge.id)?.timing) || null;
+/** A challenge by its name, as in "mips32/sum-array": one from a file, or one of this site. Null if there is none. */
+export const challengeIn = ({ fromFiles }: Pick<Store, 'fromFiles'>, name: string): ChallengeEntry | null =>
+  fromFiles.find(({ spec }) => nameOf(spec) === name) ?? challengeOf(name);
+
+/** The challenge in the machine if it has settings of its own; null if it leaves the learner's. */
+const timedIn = (s: Pick<Store, 'loaded' | 'fromFiles'>): ChallengeEntry | null => {
+  const entry = s.loaded?.challenge ? challengeIn(s, s.loaded.challenge.id) : null;
+  return entry?.timing ? entry : null;
+};
 
 /** The title of the challenge in the machine if it has settings of its own: then nobody can change them. */
-export const settingsFrom = (s: Pick<Store, 'loaded'>): string | null => (timingOf(s.loaded) ? challengeOf(s.loaded!.challenge!.id)!.spec.title : null);
+export const settingsFrom = (s: Pick<Store, 'loaded' | 'fromFiles'>): string | null => timedIn(s)?.spec.title ?? null;
 
 /**
  * Whether the machine holds the program in the editor, at the chosen test if it is for a challenge. After an edit it does
@@ -395,7 +409,7 @@ export const useStudio = create<Store>((set, get) => {
    * is timed again with them. They are never saved.
    */
   const giveConfig = async () => {
-    const config = timingOf(get().loaded), next = config ?? ownConfig;
+    const config = timedIn(get())?.timing ?? null, next = config ?? ownConfig;
     if (givenConfig === config) return;
     givenConfig = config;
     if (!next) return;
@@ -561,10 +575,53 @@ export const useStudio = create<Store>((set, get) => {
     endOldRun();
   };
 
+  /** The challenge that a program is for, by its name, also if this page does not have it. */
+  const taskOf = (doc: DocId): string | null => { const origin = docs.get(doc)?.origin; return origin?.kind === 'challenge' ? origin.id : null; };
+
+  /**
+   * The files of these challenges say something else now, are gone, or are here for the first time. So what was known of
+   * their tests holds no more, and the machine does not go on with a program for one of them.
+   */
+  const forgetTests = (names: string[]) => {
+    const anew = { test: 0, checked: null, hints: 0 }, { open, others, challenge, loaded } = get();
+    set({ fromFiles: docs.fromFiles() });
+    for (const p of [...open, ...others]) if (p.challenge !== null && names.includes(p.challenge)) Object.assign(works.get(p.id) ?? {}, anew);
+    if (challenge !== null && names.includes(challenge)) set(anew);
+    if (!loaded || !names.includes(loaded.challenge?.id ?? taskOf(loaded.doc) ?? '')) return;
+    stopStepping();
+    set({ loaded: null }); // at once, so that Run loads the program as the new tests begin it
+    void emptyMachine().catch(report);
+  };
+
+  /** Opens a challenge from the text of its file, once the simulator has read that. */
+  const openChallengeFile = async (file: string, text: string): Promise<boolean> => {
+    const since = docs.era(), wait: Store['notice'] = { kind: 'info', text: `${file} opens as soon as the simulator is ready.` };
+    const refuse = (why: string) => { set({ notice: { kind: 'error', text: `${file} ${why}` } }); return false; };
+    if (get().engineStatus.phase !== 'ready') set({ notice: wait });
+    let read;
+    try { read = await engine.readChallenge(text); } catch (e) {
+      if (e instanceof EngineError && e.kind === 'stopped') return refuse('was not opened, because the simulator stopped meanwhile. Open it again once the simulator is ready.');
+      if (!isRefusal(e)) { report(e); return false; }
+      return refuse(`cannot be opened as a challenge: ${(e as Error).message.replace(/\.?$/, '.')}`);
+    }
+    if (get().notice === wait) set({ notice: null });
+    if (docs.era() !== since) return false; // all work was deleted meanwhile
+    const { challenge: { starter, solution: _, ...spec }, timing } = read, name = nameOf(spec); // nobody has the files of its solutions
+    if (challengeOf(name) && !docs.fromFiles().some((c) => nameOf(c.spec) === name)) return refuse(`has the id “${spec.id}”, which a challenge of this site has. Give yours another one.`);
+    const { before, changed: another, saved } = docs.keepChallenge({ spec, timing, starter: starter ?? isaOf(spec.isa).newFile });
+    if (another || !before) forgetTests([name]); else set({ fromFiles: docs.fromFiles() });
+    docs.openChallenge(name);
+    leaveLink();
+    void bring();
+    if (saved !== 'saved') set({ notice: { kind: 'error', text: `This browser ${saved === 'full' ? 'has no room left' : 'does not allow this page to store anything'}, so “${spec.title}” is gone when you close this page.` } });
+    else if (another && before!.spec.title !== spec.title) set({ notice: { kind: 'info', text: `“${spec.title}” has the same id as “${before!.spec.title}”, “${spec.id}”, and took its place.` } });
+    return true;
+  };
+
   /** After all programs were deleted: nothing of them stays in the page or in the machine. */
   const forgetAll = async () => {
     leaveLink();
-    set({ deleted: null, solved: {} });
+    set({ deleted: null, solved: {}, fromFiles: [] });
     void bring();
     works.clear(); // also what bring() has just put aside: a challenge is opened again under the same id
     if (!get().loaded) return;
@@ -575,6 +632,8 @@ export const useStudio = create<Store>((set, get) => {
   const catchUp = () => {
     if (document.visibilityState === 'hidden') return;
     if (docs.clearedElsewhere()) { void forgetAll(); return; }
+    const others = docs.refreshChallenges();
+    if (others.length) { forgetTests(others); void bring(); }
     const { doc, source: before, loaded } = get(), taken = docs.catchUp().includes(doc);
     set({ ...lists(), own: !docs.isUnchanged(doc), solved: docs.solved() });
     if (!taken) return;
@@ -605,7 +664,7 @@ export const useStudio = create<Store>((set, get) => {
       answeredFor = answered;
       set({ ...work, notice: before.notice?.offline ? before.notice : null });
     }
-    const challenge = origin.kind === 'challenge' && challengeOf(origin.id) ? origin.id : null;
+    const challenge = origin.kind === 'challenge' && challengeIn(before, origin.id) ? origin.id : null;
     set({ doc: id, fileName: name, source, breakpoints, challenge, own: !docs.isUnchanged(id), ...lists() });
     if (id !== before.doc || source !== before.source) endOldRun();
     if (source === answeredFor) { await syncBreakpoints(); return; }
@@ -620,8 +679,14 @@ export const useStudio = create<Store>((set, get) => {
   const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
     lostLink = null;
     const { seed, doc, fileName: name, challenge: id, test } = get(), challenge = id === null ? null : { id, test };
+    const task = taskOf(doc), specNow = () => (task === null ? null : challengeIn(get(), task)?.spec ?? null), spec = specNow();
     loading = doc;
-    const s = await (challenge ? engine.loadTest(source, challengeOf(challenge.id)!.spec, test) : engine.load(r, seed)).finally(() => { loading = null; });
+    const s = await (challenge ? engine.loadTest(source, spec!, test) : engine.load(r, seed)).finally(() => { loading = null; });
+    if (specNow() !== spec) { // the file of its challenge was opened, replaced or removed meanwhile
+      if (get().doc === doc && get().source === source) return loadProgram(r, source);
+      await emptyMachine();
+      return false;
+    }
     const loaded: Loaded = { doc, name, source, result: r, seed, challenge }, before = get(), { sim: old } = before;
     set({ loaded, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, consoleUnread: false });
     const given = giveConfig();
@@ -641,7 +706,7 @@ export const useStudio = create<Store>((set, get) => {
     // As the page is made in advance: what the browser keeps comes with init()
     doc: '', fileName: isaOf().examples[0].file, source: isaOf().examples[0].source, own: false,
     open: [{ id: '', name: isaOf().examples[0].file, label: isaOf().examples[0].file, unsaved: false, changed: 0, challenge: null }], others: [], unsaved: [], deleted: null,
-    challenge: null, test: 0, checked: null, hints: 0, folded: false, solved: {}, lineAsked: null,
+    challenge: null, test: 0, checked: null, hints: 0, folded: false, solved: {}, fromFiles: [], lineAsked: null,
     assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
@@ -649,7 +714,7 @@ export const useStudio = create<Store>((set, get) => {
 
     init: () => {
       docs = openDocuments();
-      set({ solved: docs.solved() });
+      set({ solved: docs.solved(), fromFiles: docs.fromFiles() });
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
       const speed = Number(safeGet(SPEED_KEY));
@@ -706,16 +771,32 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     openFile: async (file) => {
-      const refuse = (why: string) => set({ notice: { kind: 'error', text: `${file.name} ${why}` } });
-      if (file.size > LARGEST_FILE) { refuse('is too large to be a program.'); return; }
-      let text;
-      try { text = textIn(await file.arrayBuffer()); } catch { refuse('could not be read.'); return; }
-      if (text === null) { refuse('is not a text file, so it cannot be a program.'); return; }
-      const { source, challenge } = withoutResult(text), known = challenge !== null && !!challengeOf(challenge);
+      const refuse = (why: string) => { set({ notice: { kind: 'error', text: `${file.name} ${why}` } }); return false; };
+      const task = /\.toml$/i.test(file.name);
+      if (file.size > LARGEST_FILE) return refuse(`is too large to be a ${task ? 'challenge' : 'program'}.`);
+      let bytes;
+      try { bytes = await file.arrayBuffer(); } catch { return refuse('could not be read.'); }
+      const text = task ? utf8In(bytes) : textIn(bytes);
+      if (text === null) return refuse(task ? 'is not UTF-8. Save it with that encoding.' : 'is not a text file, so it cannot be a program.');
+      if (task) return openChallengeFile(file.name, text);
+      const has = (name: string) => challengeIn(get(), name) !== null, { source, challenge } = withoutResult(text, has), known = challenge !== null && has(challenge);
       docs.openFile(file.name, source, known ? challenge : null);
       leaveLink();
       void bring();
-      if (challenge !== null && !known) set({ notice: { kind: 'info', text: `${file.name} is for the challenge “${challenge}”, which this page does not have.` } });
+      if (challenge !== null && !known) set({ notice: { kind: 'info', text: `${file.name} is for the challenge “${challenge}”, which this page does not have. If you have a file of that challenge, open it first.` } });
+      return true;
+    },
+
+    removeChallenge: (name) => {
+      const entry = challengeIn(get(), name), { open, others } = get(), draft = [...open, ...others].find((p) => p.challenge === name && p.changed);
+      if (!entry) return;
+      docs.removeChallenge(name);
+      forgetTests([name]);
+      void bring();
+      set({ notice: { kind: 'info', text: `“${entry.spec.title}” is removed.${draft ? ` Your program ${draft.name} stays under My programs.` : ''}` } });
+      const twice = fillRoom(); // after that sentence: what it has to say of a program matters more
+      set(lists());
+      if (twice) sayTwo(...twice);
     },
 
     openChallenge: (id) => {
@@ -727,7 +808,7 @@ export const useStudio = create<Store>((set, get) => {
 
     setTest: (test) => {
       const { challenge } = get();
-      if (challenge === null || test === get().test || !challengeOf(challenge)!.spec.test[test]) return;
+      if (challenge === null || test === get().test || !challengeIn(get(), challenge)!.spec.test[test]) return;
       set({ test });
       endOldRun();
     },
@@ -735,7 +816,7 @@ export const useStudio = create<Store>((set, get) => {
     check: async () => {
       const { challenge: id, source, checked } = get();
       if (id === null || checked?.running) return;
-      const { spec } = challengeOf(id)!, since = docs.era(), run = ++checks, results: TestResult[] = [];
+      const { spec } = challengeIn(get(), id)!, since = docs.era(), run = ++checks, results: TestResult[] = [];
       /** The program can be in the editor or not by now, and have another id. */
       const say = (running: boolean) => {
         const now: Checked = { run, source, results: [...results], running };
@@ -753,7 +834,7 @@ export const useStudio = create<Store>((set, get) => {
         }
       } catch (e) { report(e); }
       say(false);
-      if (results.length < spec.test.length || results.some((r) => r.status !== 'passed')) return;
+      if (results.length < spec.test.length || results.some((r) => r.status !== 'passed') || challengeIn(get(), id)?.spec !== spec) return;
       const kept = docs.solve(id, { version: spec.version, source, costs: results[measuredTest(spec)].costs! }, since);
       if (kept === null) return; // all work was deleted meanwhile, perhaps in another browser tab
       set({ solved: docs.solved() });

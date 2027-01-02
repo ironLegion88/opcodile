@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isaOf } from '@/isa';
+import type { ChallengeSpec } from '@/isa/challenge';
 import { isProgramKey, openDocuments, visible, type Documents, type Version } from '@/lib/documents';
 import { FakeStorage } from './fake-storage';
 
@@ -812,6 +813,109 @@ describe('a program from a file', () => {
     expect(docs.get(id)).toMatchObject({ name: `${TASK.id}-2.s`, origin: { kind: 'challenge', id: C } });
     expect(docs.get(MINE)!.source).toBe('what I have here');
     for (const end of ['', '\n']) expect(docs.openFile('again.s', `what I have here${end}`, C)).toBe(MINE);
+  });
+});
+
+describe('a challenge from a file', () => {
+  const NAME = 'mips32/week-3', START = `challenge/${NAME}`, KEY = `opcodile.challenge.v1.${NAME}`;
+  const spec = (patch: Partial<ChallengeSpec> = {}): ChallengeSpec => {
+    const { solution: _, ...rest } = TASK;
+    return { ...rest, id: 'week-3', title: 'Week 3', ...patch };
+  };
+  const file = (patch: Partial<ChallengeSpec> = {}, starter = 'begin') => ({ spec: spec(patch), timing: null, starter });
+  const work = (source: string) => ({ version: 1, source, costs: { instructions: 1, cycles: 5, stalls: 0 } });
+
+  it('is there when the page is opened again, with its start and its draft', () => {
+    const t = tab();
+    expect(t.docs.openChallenge(NAME)).toBeNull();
+    expect(t.docs.keepChallenge(file())).toEqual({ before: null, changed: false, saved: 'saved' });
+    expect(t.docs.openChallenge(NAME)).toBe(START);
+    expect(front(t.docs)).toMatchObject({ name: 'week-3.s', source: 'begin', origin: { kind: 'challenge', id: NAME } });
+    expect(t.docs.list()).toEqual([]);
+    expect(front(t.reload())).toMatchObject({ id: START, source: 'begin' });
+    expect(t.docs.fromFiles()).toEqual([{ ...file(), costs: [], solutions: [] }]);
+    t.docs.edit(START, 'mine');
+    expect(front(t.reload()).source).toBe('mine');
+    expect(t.docs.startAgain(START)).not.toBeNull();
+    expect(front(t.docs).source).toBe('begin');
+  });
+
+  it('keeps what the learner did when another version takes its place, and when it is removed', () => {
+    const { docs } = tab();
+    docs.keepChallenge(file());
+    docs.openChallenge(NAME);
+    docs.edit(START, 'mine');
+    docs.solve(NAME, work('mine'), docs.era());
+    expect(docs.keepChallenge(file())).toMatchObject({ changed: false });
+    expect(docs.keepChallenge(file({ version: 2 }, 'begin anew'))).toMatchObject({ before: { spec: { version: 1 } }, changed: true, saved: 'saved' });
+    expect(docs.solved()).toEqual({ [NAME]: work('mine') });
+    expect(docs.get(START)!.source).toBe('mine');
+
+    docs.removeChallenge(NAME);
+    expect(docs.fromFiles()).toEqual([]);
+    expect(json(KEY)).not.toHaveProperty('file');
+    expect(docs.get(START)).toMatchObject({ source: 'mine', origin: { kind: 'challenge', id: NAME } });
+    expect(docs.openChallenge(NAME)).toBeNull();
+    docs.keepChallenge(file());
+    expect(docs.openChallenge(NAME)).toBe(START);
+    expect(docs.solved()).toEqual({ [NAME]: work('mine') });
+  });
+
+  it('takes its start with it when it is removed, also in another browser tab', () => {
+    const a = tab();
+    a.docs.keepChallenge(file());
+    a.docs.openChallenge(NAME);
+    const b = tab();
+    b.docs.openChallenge(NAME);
+    expect(b.docs.refreshChallenges()).toEqual([]);
+    a.docs.removeChallenge(NAME);
+    expect(local.getItem(KEY)).toBeNull();
+    expect(a.docs.layout.left.tabs).not.toContain(START);
+    expect(b.docs.refreshChallenges()).toEqual([NAME]);
+    expect(b.docs.layout.left.tabs).not.toContain(START);
+    expect(b.docs.open()).not.toHaveLength(0);
+    a.docs.keepChallenge(file({}, 'other'));
+    expect(b.docs.refreshChallenges()).toEqual([NAME]);
+    b.docs.openChallenge(NAME);
+    expect(front(b.docs).source).toBe('other');
+  });
+
+  it('goes when all programs are deleted', () => {
+    const a = tab(), b = tab();
+    a.docs.keepChallenge(file());
+    b.docs.refreshChallenges();
+    b.docs.removeAll();
+    expect(a.docs.clearedElsewhere()).toBe(true);
+    for (const { docs } of [a, b, tab()]) expect(docs.fromFiles()).toEqual([]);
+  });
+
+  it('is known to this page if the browser does not take it, and is stored when there is room', () => {
+    const { docs } = tab();
+    local.room = local.used;
+    expect(docs.keepChallenge(file())).toMatchObject({ saved: 'full' });
+    expect(docs.refreshChallenges()).toEqual([]);
+    expect(docs.openChallenge(NAME)).toBe(START);
+    local.room = Infinity;
+    docs.saveUnsaved();
+    expect(tab().docs.fromFiles()).toHaveLength(1);
+    const none = openDocuments(null, null);
+    expect(none.keepChallenge(file())).toMatchObject({ saved: 'refused' });
+    expect(none.openChallenge(NAME)).toBe(START);
+    none.removeChallenge(NAME);
+    expect(none.openChallenge(NAME)).toBeNull();
+  });
+
+  it('counts as not there if this page cannot read it, and what is stored stays', () => {
+    const good = file();
+    for (const bad of [null, 'text', { ...good, starter: 1 }, { ...good, spec: null }, { ...good, spec: spec({ id: 'week-4' }) }, { ...good, spec: spec({ isa: 'z80' }) },
+      { ...good, spec: spec({ test: [] }) }, { ...good, spec: { ...good.spec, format: 2 } }]) {
+      const raw = JSON.stringify({ solved: true, file: bad });
+      local.setItem(KEY, raw);
+      const { docs } = tab();
+      expect(docs.fromFiles(), raw).toEqual([]);
+      expect(docs.solved()).toEqual({ [NAME]: {} });
+      expect(local.getItem(KEY)).toBe(raw);
+    }
   });
 });
 

@@ -14,7 +14,7 @@ describe.each([isaOf()])('the challenges of $name', ({ id, challenges, challenge
 
   it('are those of its sets, in their order, with the cost of each solution', () => {
     expect(challenges.map((c) => c.spec.id)).toEqual(challengeSets.flatMap((s) => s.challenges));
-    for (const { spec, costs } of challenges) expect(costs).toHaveLength(spec.solution.length);
+    for (const { spec, costs } of challenges) expect(costs).toHaveLength(spec.solution!.length);
   });
 
   it('are found by the names that saved work has', () => {

@@ -4,13 +4,13 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { challengeOf, isaOf } from '@/isa';
-import type { ChallengeEntry, Costs } from '@/isa/challenge';
+import { nameOf, type ChallengeEntry, type Costs } from '@/isa/challenge';
 import { costText, goalLines, machineText, measuredTest, messageParts, RESULT, testLines, verdict } from '@/lib/challenge';
 import { downloadProgram } from '@/lib/download';
 import type { TestResult } from '@/lib/engine';
 import { withResult } from '@/lib/saved-file';
 import Sideways from '@/components/ui/Sideways';
-import { useStudio } from '@/lib/store';
+import { challengeIn, useStudio } from '@/lib/store';
 import ChallengeLink from './ChallengeLink';
 
 const BUTTON = 'h-8 px-3 rounded-lg border border-edge bg-sheet text-[12.5px] text-ink hover:border-ink-3 hover:bg-paper';
@@ -34,7 +34,7 @@ function Brief({ text }: { text: string }) {
         return (
           <Fragment key={i}>
             {words && <p className="m-0"><Marked text={words} /></p>}
-            {items.length > 0 && <ul className="m-0 pl-5 list-disc">{items.map((item) => <li key={item}><Marked text={item.slice(2)} /></li>)}</ul>}
+            {items.length > 0 && <ul className="m-0 pl-5 list-disc">{items.map((item, n) => <li key={n}><Marked text={item.slice(2)} /></li>)}</ul>}
           </Fragment>
         );
       })}
@@ -106,7 +106,7 @@ function Solutions({ entry: { spec, timing, costs, solutions }, own }: { entry: 
       <p id="solutions-h" className="m-0 mb-1.5 text-[12.5px] text-ink-2">Solutions, and what they cost in the test “{spec.test[measuredTest(spec)].name}”</p>
       <ul aria-labelledby="solutions-h" className="m-0 p-0 list-none border-y border-rule">
         {own && <li data-own className={`${ROW} pl-[22px]`}>{row('Yours', own)}</li>}
-        {spec.solution.map(({ file, name, about }, i) => {
+        {spec.solution?.map(({ file, name, about }, i) => {
           const source = solutions[i], shown = open.includes(i);
           return (
             <li key={file} className="border-t border-rule first:border-t-0">
@@ -146,7 +146,7 @@ function nextOf(name: string): ChallengeEntry | null {
  * height with the editor, so that it scrolls by itself.
  */
 export default function Challenge({ beside }: { beside: boolean }) {
-  const name = useStudio((s) => s.challenge), doc = useStudio((s) => s.doc), entry = name === null ? null : challengeOf(name);
+  const name = useStudio((s) => s.challenge), doc = useStudio((s) => s.doc), entry = useStudio((s) => (s.challenge === null ? null : challengeIn(s, s.challenge)));
   return entry && <Section key={doc} name={name!} entry={entry} beside={beside} />;
 }
 
@@ -217,7 +217,7 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
           </div>
           {hints > 0 && (
             <ol aria-label="Hints" className={`m-0 pl-5 list-decimal flex flex-col gap-1 ${PROSE}`}>
-              {allHints.slice(0, hints).map((hint, i) => <li key={hint} tabIndex={-1} ref={(el) => { if (el && asked.current === i) { asked.current = null; el.focus(); } }}><Marked text={hint} /></li>)}
+              {allHints.slice(0, hints).map((hint, i) => <li key={i} tabIndex={-1} ref={(el) => { if (el && asked.current === i) { asked.current = null; el.focus(); } }}><Marked text={hint} /></li>)}
             </ol>
           )}
           {(run === null ? hints > 0 : failed >= 0) && hints < allHints.length && (
@@ -227,12 +227,12 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
             <div data-solved className="flex flex-col gap-1">
               <p className={`m-0 ${PROSE}`}><Marked text={spec.teaches} /></p>
               {next && (
-                <p className="m-0 text-[13px]">Next: <ChallengeLink name={`${next.spec.isa}/${next.spec.id}`}>{next.spec.title}</ChallengeLink></p>
+                <p className="m-0 text-[13px]">Next: <ChallengeLink name={nameOf(next.spec)}>{next.spec.title}</ChallengeLink></p>
               )}
             </div>
           )}
           {/* What was measured with another version of the tests is not to be compared */}
-          {solved && <Solutions entry={entry} own={(solved.version ?? spec.version) < spec.version ? undefined : solved.costs} />}
+          {solved && spec.solution && <Solutions entry={entry} own={(solved.version ?? spec.version) < spec.version ? undefined : solved.costs} />}
           {run !== null && !edited && results.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <button onClick={() => { const { fileName, source } = useStudio.getState(); downloadProgram(fileName, withResult(source, entry, results)); }} className={BUTTON}>Save result</button>
