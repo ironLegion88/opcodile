@@ -111,7 +111,7 @@ def test_a_goal_leaves_room_for_the_lines_that_end_a_program(folder):
 
 def test_a_solution_can_end_with_its_data(folder):
     (folder / "solution.s").write_text(".text\naddu $s0, $a0, $a0\n.data\nx: .word 1\n", encoding="utf-8")
-    assert found(folder) == []
+    assert [line for line in found(folder) if "out of date" not in line] == []      # the pages have the text before
 
 
 def test_try(capsys, tmp_path):
@@ -124,6 +124,15 @@ def test_try(capsys, tmp_path):
 
 def test_it_writes_where_the_pages_read():
     assert challenges.generated_path("mips32") == Path(challenges.ROOT) / "frontend/src/isa/mips32/challenges.generated.ts"
+
+
+def test_the_pages_get_the_text_of_a_solution_unless_it_says_never(folder):
+    made = challenges.Entry(folder).generated()
+    assert made["solutions"] == [(folder / "solution.s").read_text(encoding="utf-8")] and len(made["costs"]) == 1
+    file = folder / "challenge.toml"
+    file.write_text(file.read_text(encoding="utf-8").replace('file = "solution.s"', 'file = "solution.s"\nshow = "never"'), encoding="utf-8")
+    made = challenges.Entry(folder).generated()
+    assert made["solutions"] == [None] and len(made["costs"]) == 1
 
 
 # --- grade -----------------------------------------------------------------------------------------------
