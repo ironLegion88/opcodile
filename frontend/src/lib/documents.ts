@@ -1,5 +1,5 @@
 import { challengeOf, isaOf } from '@/isa';
-import type { Costs } from '@/isa/challenge';
+import type { ChallengeEntry, Costs } from '@/isa/challenge';
 import { withLf } from './format';
 
 // The programs that the browser keeps, and the rules for them. It knows nothing of React, the editor or the simulator.
@@ -452,10 +452,13 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     adopt();
     const id = held.has(usual) || readable(usual) ? usual : list().find((d) => isFor(d, challenge))?.id ?? usual;
     if (show(id)) return id;
-    const start: Unchanged = { id, name: `${entry.spec.id}.s`, isa: entry.spec.isa, breakpoints: [], origin: { kind: 'challenge', id: challenge } };
-    setLayout(withFront({ ...layout, unchanged: [...layout.unchanged, start] }, id));
+    setLayout(withFront({ ...layout, unchanged: [...layout.unchanged, startOf(entry, challenge, id)] }, id));
     return id;
   };
+
+  /** What a challenge begins with, under the id of its draft. */
+  const startOf = ({ spec }: ChallengeEntry, challenge: string, id: DocId): Unchanged =>
+    ({ id, name: `${spec.id}.s`, isa: spec.isa, breakpoints: [], origin: { kind: 'challenge', id: challenge } });
 
   /** Stores a program as a new document and opens it. */
   const add = (program: Pick<Doc, 'name' | 'source'> & Partial<Pick<Doc, 'isa' | 'breakpoints' | 'origin'>>, id: DocId = random()): Kept => {
@@ -563,6 +566,30 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
   /** Changes when all programs are deleted, here or in another browser tab. */
   const era = () => `${clearings} ${read(local, CLEARED)}`;
 
+  /**
+   * Deletes a document with its versions, and what an earlier release kept of it. A solved challenge stays solved without
+   * its draft. Null if it is only closed: an unchanged program, or a document that another browser tab has changed since
+   * this one read it. saveUnsaved() can use the room.
+   */
+  const remove = (id: DocId): Removed | null => {
+    const h = held.get(id), there = stored(id);
+    const another = !!h && there !== null && (there === 'damaged' || there.rev !== h.base); // nobody has seen that text here
+    const doc = unchangedOf(id) ? null : h?.unsaved ? h.doc : another || there === 'damaged' ? null : there ?? h?.doc ?? null;
+    const solution = doc && !another && doc.origin.kind === 'challenge' ? takeSolution(doc.origin.id, doc) : undefined;
+    const removed = doc && { doc, versions: another ? [] : versions(id), ...(solution && { solution }) };
+    if (removed) {
+      if (!another) for (const key of [DOC, VERSIONS]) erase(local, key + id);
+      for (const key of BEFORE) {
+        const raw = read(local, key), old = parsed(raw);
+        if (raw && (importedIds()[hashOf(raw)] === id || imported.get(hashOf(raw)) === id || (isFields(old) && withLf(text(old.source, '')) === removed.doc.source))) erase(local, key);
+      }
+    }
+    setLayout(without(layout, id));
+    held.delete(id);
+    for (const [hash, of] of imported) if (of === id) imported.delete(hash);
+    return removed;
+  };
+
   return {
     get layout() { return layout; },
     get,
@@ -636,27 +663,18 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
       return save(h);
     },
 
+    remove,
     /**
-     * Deletes a document with its versions, and what an earlier release kept of it. A solved challenge stays solved without
-     * its draft. Null if it is only closed: an unchanged program, or a document that another browser tab has changed since
-     * this one read it. saveUnsaved() can use the room.
+     * Puts the draft for a challenge back to what it began with, in its tab. The draft is deleted as by remove(), and
+     * restore() brings it back. Null, and nothing is changed, if another browser tab has changed it since this one read it.
      */
-    remove: (id: DocId): Removed | null => {
-      const h = held.get(id), there = stored(id);
-      const another = !!h && there !== null && (there === 'damaged' || there.rev !== h.base); // nobody has seen that text here
-      const doc = unchangedOf(id) ? null : h?.unsaved ? h.doc : another || there === 'damaged' ? null : there ?? h?.doc ?? null;
-      const solution = doc && !another && doc.origin.kind === 'challenge' ? takeSolution(doc.origin.id, doc) : undefined;
-      const removed = doc && { doc, versions: another ? [] : versions(id), ...(solution && { solution }) };
-      if (removed) {
-        if (!another) for (const key of [DOC, VERSIONS]) erase(local, key + id);
-        for (const key of BEFORE) {
-          const raw = read(local, key), old = parsed(raw);
-          if (raw && (importedIds()[hashOf(raw)] === id || imported.get(hashOf(raw)) === id || (isFields(old) && withLf(text(old.source, '')) === removed.doc.source))) erase(local, key);
-        }
-      }
-      setLayout(without(layout, id));
-      held.delete(id);
-      for (const [hash, of] of imported) if (of === id) imported.delete(hash);
+    startAgain: (id: DocId): Removed | null => {
+      const before = layout, { origin } = get(id) ?? {}, entry = origin?.kind === 'challenge' ? challengeOf(origin.id) : null;
+      if (!entry || unchangedOf(id)) return null;
+      const h = held.get(id), there = h?.unsaved ? stored(id) : null; // the start cannot lie over an entry of another tab's
+      if (there && (there === 'damaged' || there.rev !== h!.base)) return null;
+      const removed = remove(id);
+      setLayout(removed ? { ...before, unchanged: [...before.unchanged, startOf(entry, (origin as { id: string }).id, id)] } : before);
       return removed;
     },
 
