@@ -94,7 +94,8 @@ for (const theme of ['light', 'dark']) {
       await look(`locked settings on ${name}`);
     }
     await open(page, `/practice?theme=${theme}`);
-    await chooseChallenge(page, challengeFile().replaceAll('Twice as much', `Twice as much, ${'and its name is long '.repeat(6)}`));
+    // With an instruction to start with: open() waits until the page says how many there are
+    await chooseChallenge(page, challengeFile().replaceAll('Twice as much', `Twice as much, ${'and its name is long '.repeat(6)}`).replace('.text\n', '.text\nnop\n'));
     await expect(page.getByRole('region', { name: 'Challenge: Twice as much' })).toBeVisible();
     await open(page, `/practice?theme=${theme}`);
     await chooseChallenge(page, 'id = \nversion = 1');
