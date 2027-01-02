@@ -203,6 +203,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           )}
           {notice && (
             <Notice kind={notice.kind} text={notice.text}>
+              {notice.link && <Link href={notice.link.href} onClick={() => useStudio.getState().dismissNotice()} className="shrink-0 font-semibold text-control">{notice.link.text}</Link>}
               <button onClick={() => { focusContent(); useStudio.getState().dismissNotice(); }} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
             </Notice>
           )}

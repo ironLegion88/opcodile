@@ -1449,14 +1449,30 @@ describe('links', () => {
     }
   });
 
-  it('go no further than 5,000 steps, and ignore steps, tabs and examples that make no sense', async () => {
+  it('say so if they name an example that does not exist, and leave the program and the machine alone', async () => {
+    const mine = { fileName: 'mine.s', source: THREE, exampleId: null, breakpoints: [2] };
+    const { app, engine, location, goBack } = await open({ draft: mine, search: '?example=no-such-example&step=3&theme=dark' });
+    expect(app()).toMatchObject({
+      fileName: 'mine.s', source: THREE, breakpoints: [2], assembledFor: THREE, loaded: null, busy: false,
+      notice: { kind: 'info', text: 'There is no example called “no-such-example”. All examples are on Learn.', link: { href: '/learn#examples', text: 'See the examples' } },
+    });
+    expect(engine.load).not.toHaveBeenCalled();
+    await new Promise((done) => setTimeout(done));
+    expect(location.search).toBe('?theme=dark'); // a reload does not say it again
+    await goBack('?example=no-such-example');
+    expect(location.search).toBe('');
+
+    const long = await open({ search: `?example=${'🐊'.repeat(500)}` });
+    expect(long.app().notice?.text).toBe(`There is no example called “${'🐊'.repeat(60)}…”. All examples are on Learn.`);
+    await new Promise((done) => setTimeout(done)); // or the address of the next test would change
+  });
+
+  it('go no further than 5,000 steps, and ignore steps and tabs that make no sense', async () => {
     const far = await open({ search: `?example=${example.id}&step=9999999` });
     expect(far.engine.step.mock.calls[0]).toEqual([5000]);
     const odd = await open({ search: `?example=${example.id}&step=soon&tab=secrets` });
     expect(odd.engine.step).not.toHaveBeenCalled();
     expect(odd.app()).toMatchObject({ inspector: 'registers', sim: { state: 'loaded' } });
-    const unknown = await open({ search: '?example=nothing' });
-    expect(unknown.app()).toMatchObject({ fileName: EXAMPLES[0].file, loaded: null });
   });
 });
 

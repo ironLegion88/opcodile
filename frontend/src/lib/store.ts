@@ -110,7 +110,7 @@ interface Store {
   /** A change of configuration is taking long: the whole run so far is timed again. */
   applying: boolean;
   /** `offline` marks the "can't reach the simulator" notice, which goes when the simulator is ready again. */
-  notice: { kind: 'error' | 'info'; text: string; offline?: boolean } | null;
+  notice: { kind: 'error' | 'info'; text: string; offline?: boolean; link?: { href: string; text: string } } | null;
   consoleUnread: boolean;
 
   theme: Theme;
@@ -190,6 +190,11 @@ export const sourceOf = (id: DocId): string => docs.get(id)?.source ?? '';
 const former = new Map<DocId, DocId>();
 /** The former id of a program, told once: to whoever keeps something under it. */
 export const takeFormerId = (id: DocId): DocId | undefined => { const was = former.get(id); former.delete(id); return was; };
+
+/** What a link can name, and where all of its kind are listed. */
+const LISTS = { example: { page: 'Learn', href: '/learn#examples' } } as const;
+/** An id from an address can have any length. */
+const MOST_OF_AN_ID = 60;
 
 /** The simulator behind the store. Pages use it directly for what leaves the machine alone: assembling other text, reading memory. */
 export const engine = createEngine();
@@ -337,6 +342,12 @@ export const useStudio = create<Store>((set, get) => {
   };
 
   const sayStuck = () => set({ notice: { kind: 'info', text: 'The simulator was assembling this program when it was stopped, so it has not tried again. Edit the program, or press Run to try once more.' } });
+
+  /** A link names something that does not exist. What was in the editor stays there, and must not pass for what was meant. */
+  const sayUnknown = (what: keyof typeof LISTS, id: string) => {
+    const { page, href } = LISTS[what], letters = [...id], name = letters.length > MOST_OF_AN_ID ? `${letters.slice(0, MOST_OF_AN_ID).join('')}…` : id;
+    set({ notice: { kind: 'info', text: `There is no ${what} called “${name}”. All ${what}s are on ${page}.`, link: { href, text: `See the ${what}s` } } });
+  };
 
   const restoreConfig = async () => {
     const saved = safeGet(CONFIG_KEY);
@@ -957,8 +968,12 @@ export const useStudio = create<Store>((set, get) => {
 
     /** Deep link: ?example=factorial&step=22&input=5&tab=stack opens an example already stepped to a point. */
     openLink: async (p) => {
-      const opened = docs.openAlone(p.get('example')!, get().isa), assembled = bring();
-      if (!opened) return;
+      const id = p.get('example')!, opened = docs.openAlone(id, get().isa), assembled = bring();
+      if (!opened) {
+        setTimeout(leaveLink); // at the start the router has not taken over the history yet, and Back could not return to this entry
+        sayUnknown('example', id);
+        return;
+      }
       const { doc, source } = get(), tell = reporter(), here = () => get().doc === doc && get().source === source;
       const lost = () => { lostLink = { link: p, doc, source }; };
       set({ busy: true }); // the run controls wait until the program is in place
