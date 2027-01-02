@@ -32,8 +32,8 @@ _FILE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.s")
 _BLOCK = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 _ADDRESS = re.compile(rf"@({_BLOCK.pattern})(?:\+([0-9]+))?")
 
-REQUIRED = {"format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test", "solution"}
-OPTIONAL = {"hints", "guide", "routine", "stop_after", "timing", "goal"}
+REQUIRED = {"format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test"}
+OPTIONAL = {"hints", "guide", "routine", "stop_after", "timing", "goal", "solution"}
 TEST_KEYS = {"name", "hidden", "data", "labels", "registers", "args", "input",
              "returns", "registers_after", "data_after", "labels_after", "output"}
 RESULTS = ("returns", "registers_after", "data_after", "labels_after", "output")
@@ -139,7 +139,8 @@ class Challenge:
             self._read_goal(f"goal {goal['name']!r}", goal)
         # The number of the test whose costs are shown: that of the first goal, or else the first
         self.measured = [t["name"] for t in self.tests].index(self.goals[0]["test"]) if self.goals else 0
-        self.solutions = self._list("solution", data["solution"])
+        # One is required of a challenge that is published, which tools/challenges.py sees to, but not to grade with
+        self.solutions = self._list("solution", data["solution"]) if "solution" in data else []
         for solution in self.solutions:
             where = f"solution {solution['name']!r}"
             _keys(where, solution, ("name", "file"), ("about", "show"))
@@ -581,8 +582,10 @@ class Program:
         if at < named and isinstance(value, str):
             text = have[:named].split(b"\0")[0].decode("latin-1")
             # Where the texts are the same as far as they go, the zero at the end is what is missing
-            missing = " There is no zero at its end." if text.startswith(value) else ""
-            raise _Failed(f'`{name}` is "{text}", expected "{value}".{missing}', line, value, text)
+            missing = " There is no zero at its end." if value and text.startswith(value) else ""
+            # What nobody wrote as a text, such as the bytes before the program wrote any, cannot be read as one
+            if missing or all(c in "\t\n\r" or " " <= c <= "~" for c in text):
+                raise _Failed(f'`{name}` is "{text}", expected "{value}".{missing}', line, value, text)
         words = not isinstance(value if at < named else first_value, (dict, str))
         at, size = (at // 4 * 4, 4) if words else (at, 1)
         place = f"`{name}`" + (f"+{at}" if at else "")

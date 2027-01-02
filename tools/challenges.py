@@ -18,6 +18,7 @@ be graded.
 Needs Python 3.11 or later, for tomllib, and nothing else.
 """
 import argparse
+import codecs
 import csv
 import json
 import logging
@@ -31,11 +32,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.challenge import ID, STOP_AFTER, Challenge, ChallengeError, Program  # noqa: E402
+from backend.challenge import GOALS, ID, STOP_AFTER, Challenge, ChallengeError, Program  # noqa: E402
 
 logging.disable(logging.ERROR)      # the simulator logs the mistakes that wrong programs are there to make
 CHALLENGES = ROOT / "challenges"
 FAILS = re.compile(r"\bfails: *(.+?) *$")
+# What the Practice page knows. Only a challenge that is published has to keep to it, not one that somebody grades with
+KNOWN = {"topic": ("Basics", "Procedures & stack", "Memory & cache", "Pipeline", "Floating point", "Console I/O"),
+         "level": ("Start here", "Core", "Deeper")}
 
 PROGRAMS = (".s", ".asm")
 LARGEST = 1_000_000             # bytes; no program that somebody wrote is that long
@@ -45,16 +49,30 @@ SAVED_FOR = re.compile(rf"challenge: *([a-z0-9]+)/({ID.pattern}), *version ([0-9
 COLUMNS = ("file", "challenge", "solved", "tests passed", "tests", "instructions", "cycles", "stalls", "message", "note")
 
 
+def text(path):
+    """A file that an author of challenges wrote. Editors on Windows put a mark at the beginning."""
+    try:
+        return path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        raise ChallengeError(f"{path.name} is not UTF-8: save it with that encoding") from None
+
+
 def load_toml(path):
     try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
+        return tomllib.loads(text(path))
     except tomllib.TOMLDecodeError as e:
         hint = " A table in { } has to stand on one line: write data.numbers = [...] instead." if "inline table" in str(e).lower() else ""
         raise ChallengeError(f"{e}.{hint}") from None
 
 
-def text(path):
-    return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+def program_text(path):
+    """A learner's program as the page opens it: older editors on Windows do not write UTF-8."""
+    raw = path.read_bytes()
+    try:
+        source = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        source = raw.decode("cp1252", errors="replace")
+    return source.replace("\r\n", "\n").replace("\r", "\n")
 
 
 class Entry:
@@ -66,6 +84,11 @@ class Entry:
         for key, name in (("id", folder.name), ("isa", folder.parent.name)):
             if self.challenge.data[key] != name:
                 raise ChallengeError(f"{key}: must be {name!r}, as the folder is called")
+        for key, known in KNOWN.items():
+            if self.challenge.data[key] not in known:
+                raise ChallengeError(f"{key}: must be one of {', '.join(known)}")
+        if not self.challenge.solutions:
+            raise ChallengeError("the challenge: solution must be there")
         files = ["starter.s", *(s["file"] for s in self.challenge.solutions)]
         for file in files:
             if not (folder / file).is_file():
@@ -74,6 +97,7 @@ class Entry:
         for path in sorted(folder.iterdir()):
             if path.name not in known and not re.fullmatch(r"wrong-[a-z0-9-]+\.s", path.name):
                 raise ChallengeError(f"{path.name} is no file of a challenge; an unused solution needs a [[solution]]")
+            text(path)
 
     def results(self, source, then=None):
         """What each test says about a program, perhaps with more lines behind its last instruction."""
@@ -235,13 +259,15 @@ def cmd_try(args):
     isa, _, name = args.id.rpartition("/")
     try:
         entry = Entry(CHALLENGES / (isa or "mips32") / name)
-        results = entry.results(text(Path(args.file)))
+        results = entry.results(program_text(Path(args.file)))
     except (ChallengeError, OSError) as e:
         print(e, file=sys.stderr)
         return 2
     for test, result in zip(entry.challenge.tests, results):
-        passed = result["status"] == "passed"
+        passed, costs = result["status"] == "passed", result["costs"]
         print(f"{'passed' if passed else 'FAILED'}  {test['name']}" + ("" if passed else f": {result['message']}"))
+        if costs:
+            print("        " + ", ".join(f"{costs[what]:,} {what if costs[what] != 1 else what[:-1]}" for what in (GOALS if entry.challenge.timing else ("instructions",))))
     return 0 if all(r["status"] == "passed" for r in results) else 1
 
 
@@ -269,14 +295,10 @@ def read_program(path):
         raise NotGraded(f"only {' and '.join(PROGRAMS)} files are programs")
     if path.stat().st_size > LARGEST:
         raise NotGraded("the file is too large for a program")
-    raw = path.read_bytes()
-    try:
-        source = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        source = raw.decode("cp1252", errors="replace")     # as older editors on Windows write comments
+    source = program_text(path)
     if "\0" in source:
         raise NotGraded("the file is no plain text")
-    return source.replace("\r\n", "\n").replace("\r", "\n")
+    return source
 
 
 def known_challenge(isa, name):
@@ -336,6 +358,10 @@ def cmd_grade(args):
     try:
         if not folder.is_dir():
             raise NotGraded(f"{folder} is no folder")
+        if table and table.suffix.lower() in PROGRAMS:
+            raise NotGraded(f"{table} has the name of a program, so nothing is written: give another name, like results.csv")
+        if table and table.is_file() and table.stat().st_size and not table.read_bytes().removeprefix(codecs.BOM_UTF8).startswith(b"file,challenge,"):
+            raise NotGraded(f"{table} is there already and is no table of results, so nothing is written: give another name")
         given = None
         if args.challenge and args.challenge.lower().endswith(".toml"):
             given = Challenge(load_toml(Path(args.challenge)))
