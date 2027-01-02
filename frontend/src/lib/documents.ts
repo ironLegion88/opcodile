@@ -468,6 +468,21 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
     return kept;
   };
 
+  /**
+   * Opens a program from a file, or the document that has its text already: a saved result ends with a line end, which the
+   * text in the editor need not have. One for a challenge is the draft for it; if there is another draft, both stay.
+   * `challenge` is one that this page has.
+   */
+  const openFile = (name: string, source: string, challenge: string | null): DocId => {
+    adopt();
+    const bare = (text: string) => text.replace(/\n$/, '');
+    const same = list().find((d) => bare(d.source) === bare(source) && (challenge === null ? d.name === name && d.origin.kind !== 'challenge' : isFor(d, challenge)));
+    if (same && show(same.id)) return same.id;
+    if (challenge === null) return add({ name, source, origin: { kind: 'file' } }).id;
+    const taken = list().some((d) => isFor(d, challenge));
+    return add({ name, source, isa: challengeOf(challenge)!.spec.isa, origin: { kind: 'challenge', id: challenge } }, taken ? random() : draftOf(challenge)).id;
+  };
+
   // ---- Solved challenges
 
   /** Those that the browser has not taken, so that only this page knows of them. */
@@ -628,6 +643,7 @@ export function openDocuments(local: Storage | null = storageOf('localStorage'),
       return example?.id ?? null;
     },
     add,
+    openFile,
     /** Closes its tabs. The document stays. */
     close: (id: DocId) => setLayout(without(layout, id)),
 

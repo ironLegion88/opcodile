@@ -1796,6 +1796,38 @@ describe('another program in the editor than in the machine', () => {
   });
 });
 
+describe('a file from the computer', () => {
+  const file = (text: BlobPart, name = 'from-home.s') => new File([text], name);
+
+  it('opens beside the other programs and is assembled', async () => {
+    const { app } = await openWith(THREE);
+    await app().openFile(file('nop\r\nnop\n'));
+    await settled();
+    expect(app()).toMatchObject({ fileName: 'from-home.s', source: 'nop\nnop\n', assembledFor: 'nop\nnop\n', own: true, challenge: null, notice: null });
+    expect(app().open.map((o) => o.name)).toContain('test.s');
+  });
+
+  it('opens with its challenge if it was saved with a result', async () => {
+    const { app } = await open();
+    const result = '# --- Opcodile result 1\n# challenge: mips32/sum-array, version 1\n# checked: 2 of 2 tests passed\n';
+    await app().openFile(file(`nop\n${result}`));
+    expect(app()).toMatchObject({ challenge: 'mips32/sum-array', source: 'nop\n', solved: {}, notice: null }); // what a file says proves nothing
+    await app().openFile(file(`nop\n${result.replace('sum-array', 'no-such')}`, 'new.s'));
+    expect(app()).toMatchObject({ challenge: null, fileName: 'new.s', notice: { kind: 'info', text: 'new.s is for the challenge “mips32/no-such”, which this page does not have.' } });
+  });
+
+  it('is refused if it is no program, and nothing changes', async () => {
+    const { app } = await openWith(THREE);
+    for (const [bad, why] of [
+      [file('a\0b', 'a.zip'), 'a.zip is not a text file, so it cannot be a program.'], [file(' '.repeat(1_000_001), 'b.s'), 'b.s is too large to be a program.'],
+      [Object.assign(file('x', 'c.s'), { arrayBuffer: () => Promise.reject(new Error('gone')) }), 'c.s could not be read.'],
+    ] as const) {
+      await app().openFile(bad);
+      expect(app()).toMatchObject({ source: THREE, notice: { kind: 'error', text: why } });
+    }
+  });
+});
+
 describe('a challenge', () => {
   /** One that leaves the settings alone, and one that brings its own. */
   const PLAIN = 'mips32/sum-array', TIMED = 'mips32/no-stalls';
