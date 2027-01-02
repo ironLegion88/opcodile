@@ -30,8 +30,8 @@ test('in a short window the header scrolls away and leaves the height to the con
   /** How many pixels down the middle of the window show the content. */
   const room = () => page.evaluate(() =>
     Array.from({ length: innerHeight }, (_, y) => document.elementFromPoint(innerWidth / 2, y)).filter((el) => el?.closest('#content')).length);
-  // A small laptop at 400% zoom, and a phone on its side
-  for (const [width, height, least] of [[320, 256, 200], [800, 360, 300]]) {
+  // A small laptop at 400% zoom, a phone on its side, and a laptop at 150% zoom
+  for (const [width, height, least] of [[320, 256, 200], [800, 360, 300], [910, 433, 370]]) {
     await page.setViewportSize({ width, height });
     for (const [path, name] of ROUND) {
       const where = `${name}, ${width} by ${height} pixels`;
@@ -50,6 +50,15 @@ test('in a short window the header scrolls away and leaves the height to the con
   }
   await content.evaluate((el) => el.focus({ preventScroll: true }));
   expect(await scroll(header.locator('..'), 'End')).toBeGreaterThan(500);
+});
+
+test('the rail of modes is not taller than the lowest window that has it', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 500 });
+  await open(page, '/');
+  const rail = page.getByRole('navigation', { name: 'Modes' });
+  await expect(rail).toBeVisible();
+  for (const item of [...await rail.getByRole('link').all(), rail.getByRole('button')]) await expect(item).toBeInViewport({ ratio: 1 });
+  expect(await slack(page, 'html')).toEqual([0, 0]);
 });
 
 test('a cache table that is too wide scrolls inside its panel', async ({ page }) => {

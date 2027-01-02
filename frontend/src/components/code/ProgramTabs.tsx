@@ -54,7 +54,7 @@ function Tab({ program: { id, name, label, unsaved } }: { program: Listed }) {
 /** The open programs as tabs over the editor. Where there is no room for them, the header's list has to do. */
 export default function ProgramTabs({ className, children }: { className: string; children: React.ReactNode }) {
   const open = useStudio((s) => s.open), doc = useStudio((s) => s.doc);
-  const strip = useRef<HTMLDivElement>(null), room = useMedia('(min-width: 768px) and (min-height: 400px)');
+  const strip = useRef<HTMLDivElement>(null), room = useMedia('(min-width: 768px) and (min-height: 500px)');
 
   // Not scrollIntoView(), which would move the page too. And not when others are closed: the strip stays where the pointer is
   useEffect(() => {
