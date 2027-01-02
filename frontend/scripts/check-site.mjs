@@ -89,6 +89,15 @@ async function checkReplies(site) {
     check(reply.headers.get('x-content-type-options') === 'nosniff', `${path} lets a browser guess types`);
     if (reply.status === 404) check(/<h1[^>]*>Page not found<\/h1>/.test(await reply.text()), `${path} shows another page than ours`);
   }
+  // What search engines read: the pages, and which address is a page's own, as an example's link leads to Code too
+  const pathOf = (url) => new URL(url).pathname, robots = await (await get('/robots.txt')).text(), sitemap = await (await get('/sitemap.xml')).text();
+  const listed = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => pathOf(m[1]));
+  check(listed.join() === Object.keys(PAGES).join(), `the sitemap lists ${listed.join(', ') || 'nothing'}`);
+  check(/^Allow: \/$/m.test(robots) && !/^Disallow: ./m.test(robots) && /^Sitemap: https:\/\/.*\/sitemap\.xml$/m.test(robots), `robots.txt says "${robots}"`);
+  for (const path of [...Object.keys(PAGES), '/no-such-page']) {
+    const own = [...(await (await get(path)).text()).matchAll(/<link rel="canonical" href="(.*?)"/g)].map((m) => pathOf(m[1]));
+    check(own.join() === (path === '/no-such-page' ? '' : path), `${path} says that its address is "${own.join(', ')}"`);
+  }
   // A browser that keeps "not found" is stuck with it, so no answer may be used again without asking
   const { pyodide, core } = JSON.parse(readFileSync(join(frontend, 'public', 'engine', 'manifest.json'), 'utf8'));
   for (const path of ['/', `/engine/${core}/worker.mjs`, '/engine/core-0/worker.mjs', '/_next/static/chunks/gone.js']) {
