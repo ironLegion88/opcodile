@@ -83,7 +83,7 @@ function Test({ entry: { spec, timing }, at, result, open, toggle }: TestProps) 
           )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <button onClick={() => void useStudio.getState().stepThrough(at)} aria-disabled={busy || undefined} className={`${BUTTON} aria-disabled:opacity-50`}>Step through this test</button>
-            {chosen && <span className="text-[12.5px] text-ink-2">Run, Step and Reset start from it.</span>}
+            {chosen && <span className="flex-1 min-w-[200px] text-[12.5px] text-ink-2">Run, Step and Reset start from it. 0xBAD… marks a register that nobody has set.</span>}
           </div>
         </div>
       )}

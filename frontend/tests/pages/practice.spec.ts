@@ -68,6 +68,8 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await page.keyboard.press('F10');
   await expect(status(page)).toHaveText(/ · step 2$/);
   await expect(page.getByRole('row').filter({ hasText: '$t0' })).toContainText('0x00000063');
+  await expect(page.getByRole('row').filter({ hasText: '$t1' })).toContainText('0xBAD00909');
+  await expect(tests.last()).toContainText('0xBAD… marks a register that nobody has set.');
 
   const solutions = section(page).getByRole('list', { name: 'Solutions, and what they cost in the test “three numbers”' });
   await replace(page, RIGHT);
