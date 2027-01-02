@@ -58,7 +58,7 @@ for (const { screen, width, theme } of SCREENS) {
     const section = page.getByRole('region', { name: 'Challenge: ' });
     await section.getByRole('button', { name: 'Check' }).click();
     await section.getByRole('button', { name: /^One loop/ }).click();
-    await expect(section.getByRole('region', { name: 'Program: One loop' })).toBeVisible();
+    await expect(section.locator('pre')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     await page.mouse.move(0, 0);
     await expect(section).toHaveScreenshot(`solutions-${screen}.png`);

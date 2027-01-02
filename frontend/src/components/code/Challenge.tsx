@@ -9,6 +9,7 @@ import { costText, goalLines, machineText, measuredTest, messageParts, RESULT, t
 import { downloadProgram } from '@/lib/download';
 import type { TestResult } from '@/lib/engine';
 import { withResult } from '@/lib/saved-file';
+import Sideways from '@/components/ui/Sideways';
 import { useStudio } from '@/lib/store';
 import ChallengeLink from './ChallengeLink';
 
@@ -118,7 +119,11 @@ function Solutions({ entry: { spec, timing, costs, solutions }, own }: { entry: 
               {shown && (
                 <div className="pl-[22px] pb-3 flex flex-col gap-2">
                   {about && <p className="m-0 text-[13.5px] text-ink"><Marked text={about} /></p>}
-                  {source !== null && <pre role="region" aria-label={`Program: ${name}`} tabIndex={0} className="relative m-0 p-3 rounded-lg border border-rule bg-sheet mono text-[12.5px] leading-[1.6] text-ink overflow-x-auto">{source.trimEnd()}</pre>}
+                  {source !== null && (
+                    <div className="min-w-0 p-3 rounded-lg border border-rule bg-sheet">
+                      <Sideways label={`Program: ${name}`} rest="the program"><pre className="m-0 w-max mono text-[12.5px] leading-[1.6] text-ink">{source.trimEnd()}</pre></Sideways>
+                    </div>
+                  )}
                 </div>
               )}
             </li>

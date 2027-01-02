@@ -77,9 +77,9 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await expect(section(page)).toContainText('An array is words at addresses 4 bytes apart');
   await expect(section(page).getByText('Solved', { exact: true })).toBeVisible();
   await expect(solutions.getByRole('listitem')).toHaveText([/^Yours20 instructions$/, /\d+ instructions$/]);
-  await expect(solutions.getByRole('region')).toHaveCount(0);
+  await expect(solutions.locator('pre')).toHaveCount(0);
   await solutions.getByRole('button').click();
-  await expect(solutions.getByRole('region', { name: 'Program: ' })).toContainText('$a0');
+  await expect(solutions.locator('pre')).toContainText('$a0');
 
   await section(page).getByRole('link', { name: 'All challenges' }).click();
   await expect(row).toContainText('Solved, 20 instructions');
