@@ -38,6 +38,9 @@
   --correction-tint: rgba(190, 52, 40, 0.09);
   --wire-idle: #BEC5CE;
   --focus: #2B59C3;
+  /* The size of the instruction at the PC, and the height of its line, which stays when a long one is set smaller */
+  --display: clamp(26px, 2.8vw, 40px);
+  --display-line: calc(1.25 * var(--display));
   --settle: rgba(43, 89, 195, 0.28);
 }
 

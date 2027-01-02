@@ -1,11 +1,13 @@
 'use client';
 
-import { useIsa } from '@/lib/store';
+import { useIsa, useStudio } from '@/lib/store';
 import { pipelineLayout, type Block } from '@/lib/timing';
 import type { PipelineState, StageName } from '@/lib/types';
 import Sideways from '@/components/ui/Sideways';
 
 const COL = 62, ROW = 40, TOP = 34, GW = 42, GH = 24;
+/** So many instructions the simulator gives at most. */
+const MOST = 12;
 
 const UNIT: Record<StageName, string> = { IF: 'IM', ID: 'Reg', EX: 'ALU', MEM: 'DM', WB: 'Reg' };
 
@@ -38,17 +40,19 @@ function Glyph({ block: { stage, col, cols, held, late }, y, shade, idle, breaks
   );
 }
 
-export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; figureNo: number }) {
+/** `children` stand between the diagram and its caption, whose length changes with what the diagram shows. */
+export default function PipelineDiagram({ p, figureNo, children }: { p: PipelineState; figureNo: number; children: React.ReactNode }) {
   const { decode, stageUse } = useIsa();
+  const words = useStudio((s) => s.loaded?.result.machine_code.length ?? 0);
   const entries = p.trace;
   if (!entries.length) return <p className="caption">The pipeline fills as soon as the first instruction runs. Step once to see it.</p>;
   const { columns, rows, now } = pipelineLayout(p);
   const breaks = columns.flatMap((c, i) => (c.cut ? [i] : []));
   const behind = rows.some(({ entry, blocks }) => !entry.flushed && blocks.some((b) => b.held && !b.late));
-  const W = columns.length * COL + 12, H = TOP + entries.length * ROW + 8;
+  const W = columns.length * COL + 12, H = TOP + Math.max(entries.length, Math.min(words, MOST)) * ROW + 8; // ruled from the start, so that it fills without growing
 
   return (
-    <figure className="m-0 flex flex-col gap-2 min-w-0">
+    <figure className="m-0 flex flex-col gap-3 min-w-0">
       <div className="grid grid-cols-[128px_minmax(0,1fr)] sm:grid-cols-[228px_minmax(0,1fr)]">
         {/* Beside what scrolls, so that every row keeps its name */}
         <div style={{ paddingTop: TOP }} className="relative">
@@ -60,7 +64,7 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
             })}
           </ol>
         </div>
-        <Sideways label="Pipeline diagram" rest="the pipeline" part={[now * COL / W, (now + 1) * COL / W]} now={p.cycle}>
+        <Sideways label="Pipeline diagram" rest="the pipeline" part={[now * COL / W, (now + 1) * COL / W]} now={p.cycle} steady>
           <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="fig max-w-none" role="img" aria-label={`Multi-cycle pipeline diagram, with cycle ${p.cycle} highlighted`}>
             {columns.map(({ cycle, cut }, i) => {
               const x = i * COL, on = i === now;
@@ -89,7 +93,8 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
           </svg>
         </Sideways>
       </div>
-      <figcaption className="caption max-w-[80ch]">
+      {children}
+      <figcaption className="caption max-w-[80ch] min-h-[11lh] sm:min-h-[7lh]">
         <b>Figure {figureNo}.</b> The last {entries.length} instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle {p.cycle}.
         A shaded half of <span className="mono not-italic">Reg</span> means read (right) or write (left), a shaded <span className="mono not-italic">DM</span> means memory is used, and a stage that takes several cycles is as long as it lasts.
         {behind && ' It is red where the instruction waits for a value, a cache or a slow unit, and grey where the instruction ahead is in its way.'}

@@ -34,10 +34,12 @@ export default function CodePage() {
   const beside = useMedia('(min-width: 1024px)');
   return (
     // Phones read top to bottom: the task, if the program is for a challenge, what happens next, the code, then the machine state.
-    // From lg up the editor holds the left column and the other two stack on the right.
-    <Page className="lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,46fr)_minmax(0,54fr)] lg:grid-rows-[auto_minmax(0,1fr)] min-h-0">
+    // From lg up the editor holds the left column and the other two stack on the right. The upper one is as high for every
+    // instruction, which keeps the machine state in its place; it scrolls where the window is too low for all of it.
+    <Page className="lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,46fr)_minmax(0,54fr)] lg:short:grid-rows-[auto_minmax(0,1fr)] lg:not-short:grid-rows-[min(518px,100%_-_220px)_minmax(0,1fr)] min-h-0">
       {!beside && <Challenge beside={false} />}
-      <div className="px-5 pt-5 pb-3 flex flex-col gap-4 border-b border-rule min-w-0 lg:col-start-2 lg:row-start-1">
+      {/* The figure takes what the texts leave: 135 pixels are all but the instruction and the figure */}
+      <div className="relative px-5 pt-5 pb-3 flex flex-col gap-4 border-b border-rule min-w-0 lg:col-start-2 lg:row-start-1 lg:not-short:overflow-y-auto lg:not-short:[container-type:size] lg:not-short:[--figure-height:max(220px,100cqh_-_135px_-_var(--display-line))]">
         <NextInstruction />
         <div className="relative flex flex-col gap-1">
           <DatapathFigure decoded={decoded} act={act} ended={ended} variant="compact" inkKey={changeTick} />

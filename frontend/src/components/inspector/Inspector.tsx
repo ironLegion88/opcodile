@@ -60,13 +60,13 @@ export default function Inspector() {
                 onClick={() => useStudio.getState().setInspector(t.id)}
                 className={`relative h-10 px-3 text-[13.5px] whitespace-nowrap border-b-2 ${on ? 'border-control text-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink'}`}>
                 {t.label}
-                {alert && <span className={`ml-1.5 inline-block w-2 h-2 rounded-full align-middle ${waiting ? 'bg-control motion-safe:animate-pulse' : 'bg-control'}`} role="img" aria-label={waiting ? 'waiting for input' : 'new output'} />}
+                {alert && <span className={`absolute top-2 right-0.5 w-2 h-2 rounded-full ${waiting ? 'bg-control motion-safe:animate-pulse' : 'bg-control'}`} role="img" aria-label={waiting ? 'waiting for input' : 'new output'} />}
               </button>
             );
           })}
         </div>
       </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="relative flex-1 min-h-0 overflow-auto px-5 py-4">
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="@container relative flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] px-5 py-4">
         {(tab === 'memory' || Panel) && <OtherRun className="mb-3" />}
         {tab === 'registers' && <Registers />}
         {tab === 'stack' && <Stack />}

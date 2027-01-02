@@ -5,11 +5,15 @@ import { statement } from '@/isa/derive';
 import { useIsa } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 
-/** The instruction at the PC, or the one that stopped the program, set at display size: hierarchy by scale. */
+/**
+ * The instruction at the PC, or the one that stopped the program, set at display size: hierarchy by scale.
+ * It is as high for every instruction, so that what stands below does not move at a step: a long one is set smaller
+ * instead of in two lines, and there is room for the longest meaning and for the line with the address.
+ */
 export default function NextInstruction() {
   const { formatName, rtl, language } = useIsa();
   const { decoded, pc, pcLine, sourceLines, sim, ended } = useMachine();
-  const asWritten = pcLine ? statement(sourceLines[pcLine - 1] ?? '', language) : null;
+  const asWritten = pcLine ? statement(sourceLines[pcLine - 1] ?? '', language).replace(/\s+/g, ' ') : null;
   const expanded = decoded && asWritten && asWritten.split(/[\s,]+/)[0] !== decoded.mnemonic;
   const stopped = ended && sim?.state === 'error';
 
@@ -30,22 +34,26 @@ export default function NextInstruction() {
   }
 
   return (
-    <div className="flex flex-col gap-1 min-w-0">
-      <h1 className={`m-0 font-semibold tracking-[-0.01em] leading-tight break-words ${decoded ? 'mono text-[clamp(26px,2.8vw,40px)]' : 'text-[clamp(22px,2.2vw,30px)]'}`}>
+    <div className="@container flex flex-col gap-1 min-w-0">
+      {/* A character of the mono face is 0.63 of its size wide. Smaller than 18 pixels it would not be a heading any more */}
+      <h1 style={{ '--characters': decoded ? (asWritten || decoded.text).length : undefined } as React.CSSProperties}
+        className={`m-0 font-semibold tracking-[-0.01em] leading-(--display-line) break-words ${decoded ? 'mono text-[max(18px,min(var(--display),100cqw/(var(--characters)*0.63)))]' : 'text-[clamp(22px,2.2vw,30px)]'}`}>
         {decoded && <span className="sr-only">{stopped ? 'Stopped at' : 'Next instruction'}: </span>}{heading}
       </h1>
-      <p className="m-0 text-[14.5px] text-ink-2 min-h-[1.45em]">
+      <p className="m-0 text-[14.5px] text-ink-2 min-h-[2lh] @[600px]:min-h-[1lh]">
         {sub}
         {expanded && <span className="text-ink-3"> · assembled as <span className="mono">{decoded.text}</span></span>}
       </p>
-      {decoded && (
-        <p className="m-0 flex flex-wrap gap-x-3 text-[12.5px] text-ink-3">
-          {pcLine && <span>line {pcLine}</span>}
-          <span className="mono">{hex(pc)}</span>
-          <span>{formatName(decoded)}</span>
-          <span className="mono">{hex(decoded.word)}</span>
-        </p>
-      )}
+      <p className="m-0 flex flex-wrap gap-x-3 text-[12.5px] text-ink-3 min-h-[1lh]">
+        {decoded && (
+          <>
+            {pcLine && <span>line {pcLine}</span>}
+            <span className="mono">{hex(pc)}</span>
+            <span>{formatName(decoded)}</span>
+            <span className="mono">{hex(decoded.word)}</span>
+          </>
+        )}
+      </p>
     </div>
   );
 }

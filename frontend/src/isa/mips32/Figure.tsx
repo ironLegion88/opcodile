@@ -80,9 +80,9 @@ export default function DatapathFigure({ decoded, act, ended, variant, inkKey, f
   const part = act ? (xs.length ? [Math.min(...xs) / 940, Math.max(...xs) / 940] as const : [30 / 940, 376 / 940] as const) : null;
 
   return (
-    <figure className="m-0 flex flex-col gap-2 min-w-0">
+    <figure className="@container m-0 flex flex-col gap-2 min-w-0">
       <Sideways label="Datapath figure" rest="the datapath" part={part} now={inkKey} centre>
-      <svg viewBox="0 0 940 440" className={`fig ${full ? 'full min-w-[720px] md:min-w-0' : 'compact min-w-[600px] sm:min-w-0'} w-full h-auto ${full ? '' : 'max-h-[300px]'}`} role="img"
+      <svg viewBox="0 0 940 440" className={`fig ${full ? 'full min-w-[720px] md:min-w-0' : 'compact min-w-[600px] sm:min-w-0'} w-full h-auto ${full ? '' : 'max-h-[var(--figure-height,300px)]'}`} role="img"
         aria-label={act ? `Single-cycle datapath for ${decoded?.text ?? 'the next instruction'}. ${act.caption}` : 'Single-cycle datapath, idle'}>
         {/* idle wiring first, active wiring painted over it */}
         <g>
@@ -180,8 +180,11 @@ export default function DatapathFigure({ decoded, act, ended, variant, inkKey, f
       </svg>
       </Sideways>
       <figcaption className="caption max-w-[78ch]">
-        <b>Figure {figureNo}.</b>{' '}
-        {act && decoded ? act.caption : `The single-cycle datapath. ${ended ? 'The program has ended. Step back to see its instructions here again.' : 'Load a program and step to see which units and wires carry each instruction.'}`}
+        {/* Room for the longest caption, so that what follows does not move with its length */}
+        <span className="block min-h-[5lh] @[340px]:min-h-[4lh] @[460px]:min-h-[3lh]">
+          <b>Figure {figureNo}.</b>{' '}
+          {act && decoded ? act.caption : `The single-cycle datapath. ${ended ? 'The program has ended. Step back to see its instructions here again.' : 'Load a program and step to see which units and wires carry each instruction.'}`}
+        </span>
         {full && <span className="block mt-1 text-[13px] text-ink-3">Heavy wires carry this instruction; thin grey ones idle. Control lines are blue when asserted.</span>}
       </figcaption>
     </figure>

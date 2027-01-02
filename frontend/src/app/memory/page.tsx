@@ -151,7 +151,7 @@ function CachePanel() {
 
       {cache.last && (
         <div className="flex flex-col gap-1.5">
-          <p className="m-0 text-[13px]">Last access: <span className="mono">{cache.last.kind} {hex(cache.last.addr)}</span> · <span className={cache.last.hit ? 'font-semibold' : 'font-semibold text-correction'}>{cache.last.hit ? 'hit' : 'miss'}</span>{cache.last.evicted ? ', evicted a block' : ''}</p>
+          <p className="m-0 text-[13px] xl:min-h-[2lh]">Last access: <span className="mono">{cache.last.kind} {hex(cache.last.addr)}</span> · <span className={cache.last.hit ? 'font-semibold' : 'font-semibold text-correction'}>{cache.last.hit ? 'hit' : 'miss'}</span>{cache.last.evicted ? ', evicted a block' : ''}</p>
           <div className="flex gap-[3px] mono text-[12px]" role="img" aria-label={`Address split: tag ${tagBits} bits, set ${idxBits} bits, offset ${offBits} bits`}>
             <div style={{ flex: tagBits }} className="flex flex-col gap-0.5 min-w-0"><span className="px-1.5 py-1 rounded bg-figure truncate">{hex(cache.last.tag, Math.ceil(tagBits / 4))}</span><span className="font-sans text-[11px] text-ink-3">tag · {tagBits} bits</span></div>
             <div style={{ flex: Math.max(idxBits, 6) }} className="flex flex-col gap-0.5 min-w-0"><span className="px-1.5 py-1 rounded bg-control-tint ring-1 ring-control/40">{cache.last.set}</span><span className="font-sans text-[11px] text-ink-3">set · {idxBits}</span></div>

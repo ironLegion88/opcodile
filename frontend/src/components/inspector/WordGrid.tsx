@@ -2,6 +2,7 @@
 
 import { asciiOf, hex, wordBytes } from '@/lib/format';
 import Sideways from '@/components/ui/Sideways';
+import Value from './Value';
 
 export interface WordGridProps {
   base: number;
@@ -16,6 +17,7 @@ export interface WordGridProps {
 /** Address | four words (or sixteen bytes) | ASCII, in the textbook's ruled-table style. */
 export default function WordGrid({ base, words, changed, marks, view = 'words', tick = 0, perRow = 4 }: WordGridProps) {
   const rows: { addr: number; cells: (number | undefined)[] }[] = [];
+  const gap = marks ? 'pr-[26px]' : 'pr-4'; // room for a mark beside any word, so that a pointer that moves does not move the columns
   for (let i = 0; i < words.length; i += perRow) rows.push({ addr: (base + i * 4) >>> 0, cells: words.slice(i, i + perRow) });
   return (
     <Sideways label="Memory words" rest="the row">
@@ -23,7 +25,7 @@ export default function WordGrid({ base, words, changed, marks, view = 'words', 
         <thead>
           <tr className="text-[11.5px] text-ink-3 text-left border-b border-rule font-sans">
             <th className="py-1.5 pl-3 pr-4 font-semibold">Address</th>
-            {Array.from({ length: perRow }, (_, i) => <th key={i} className="py-1.5 pr-4 font-semibold">+{(i * 4).toString(16).toUpperCase()}</th>)}
+            {Array.from({ length: perRow }, (_, i) => <th key={i} className={`py-1.5 ${gap} font-semibold`}>+{(i * 4).toString(16).toUpperCase()}</th>)}
             <th className="py-1.5 pr-3 font-semibold">ASCII, in memory order</th>
           </tr>
         </thead>
@@ -36,14 +38,15 @@ export default function WordGrid({ base, words, changed, marks, view = 'words', 
                 const was = changed?.get(a);
                 const mark = marks?.get(a);
                 return (
-                  <td key={a + ':' + (was !== undefined ? tick : 0)} className={`py-1 pr-4 whitespace-nowrap ${was !== undefined ? 'bg-control-tint settle font-semibold' : ''}`} title={mark}>
-                    <span className={`inline-flex items-center gap-1.5 ${mark ? 'rounded px-1 -mx-1 ring-1 ring-ink/50' : ''}`}>
-                      {v === undefined ? <span className="text-ink-3">········</span> : view === 'words'
-                        ? <span className={v === 0 && was === undefined ? 'text-ink-3' : ''}>{hex(v).slice(2)}</span>
-                        : <span>{wordBytes(v).map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ')}</span>}
-                      {mark && <span className="font-sans text-[10.5px] font-semibold text-ink-2">{mark}</span>}
-                    </span>
-                    {was !== undefined && <span className="was block text-[11px]">{hex(was).slice(2)}</span>}
+                  <td key={a + ':' + (was !== undefined ? tick : 0)} className={`py-0 ${gap} whitespace-nowrap ${was !== undefined ? 'bg-control-tint settle font-semibold' : ''}`} title={mark}>
+                    <Value was={was === undefined ? undefined : hex(was).slice(2)}>
+                      <span className={mark ? 'relative rounded px-1 -mx-1 ring-1 ring-ink/50' : ''}>
+                        {v === undefined ? <span className="text-ink-3">········</span> : view === 'words'
+                          ? <span className={v === 0 && was === undefined ? 'text-ink-3' : ''}>{hex(v).slice(2)}</span>
+                          : <span>{wordBytes(v).map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ')}</span>}
+                        {mark && <span className="absolute left-full inset-y-0 ml-0.5 flex items-center font-sans text-[10.5px] font-semibold text-ink-2">{mark}</span>}
+                      </span>
+                    </Value>
                   </td>
                 );
               })}

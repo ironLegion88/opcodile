@@ -237,6 +237,7 @@ The world rejects the category default, a dark editor clone tiled with a wall of
 - The live datapath figure: black active wires inked in along the data direction, grey idle wiring, blue asserted control.
 - Old values struck through, not erased.
 - Motion is ink, not bounce: 200 to 220ms ease-out, instant under reduced motion.
+- A step changes what the page says, never where things are.
 
 ## Colors
 
@@ -307,11 +308,23 @@ The shell is a CSS grid: a 76px plate rail on the left spanning both rows, a pap
 
 In a window less than 500px high (a phone on its side, or a page that is zoomed in) the shell takes this narrow form at every width, with items at least 44px tall, and the top bar scrolls away with the route, so that the content can have all the height above the tab bar. The editor is then half as high as the window, which leaves room beside it to scroll the page.
 
-The Code route splits the editor (about 46%), with the open programs as tabs over it, from a right column holding the display instruction, the compact figure with its caption, and the tabbed inspector (Registers, Stack, Data, Console, FPU, CP0). Panels are separated by 1px rules, not gutters or cards. While the program in the editor is for a challenge, its section stands between the tabs and the editor and takes at most half of that height; below 1024px it comes first on the page, before the display instruction. The registers table goes two-up at 1024px (lg), split by a vertical rule. Transport buttons gain text labels at 1280px (xl).
+The Code route splits the editor (about 46%), with the open programs as tabs over it, from a right column holding the display instruction, the compact figure with its caption, and the tabbed inspector (Registers, Stack, Data, Console, FPU, CP0). Panels are separated by 1px rules, not gutters or cards. While the program in the editor is for a challenge, its section stands between the tabs and the editor and takes at most half of that height; below 1024px it comes first on the page, before the display instruction. The registers table goes two-up where its panel has 410px for it, split by a vertical rule, and shows what each register is for where there is room for that too. Transport buttons gain text labels at 1280px (xl).
 
 Spacing runs on a 4px base. Panel gutters are 20px horizontally (16px on phones) and 16px vertically; groups sit 8 to 12px apart; tables pad cells 4 to 8px vertically and 12px at the outer edges. Control heights step 28, 32, 36, 40px. Reading routes cap measure: Learn prose at 68 to 80ch, wide routes at 1180 to 1600px.
 
 On a narrow screen the datapath figure keeps a minimum width (600px compact, 720px full), scrolls sideways, fades its clipped edge with a mask, and scrolls the units the step uses into view.
+
+### While a program steps
+
+**The Still Page Rule.** A step changes values, wires and words. No panel, table, row or button moves, so that the eye can rest on one of them while the program goes on by itself.
+- The instruction at the PC has one line of a fixed height. A long one is set smaller, down to 18px, instead of in two lines. Its meaning and the line with its address have their room also when they are empty.
+- On Code, from 1024px up, the panel with the figure is 518px high, or what the window leaves above 220px for the machine state, and the figure takes what the texts leave of it. It is never lower than 220px; the panel scrolls instead.
+- A text whose length changes with the instruction keeps room for its longest form (`min-h-[3lh]`): captions, the sentence about a branch, the notes about hazards and forwarding. What changes most stands last.
+- An old value and its new one share the height of a row (`components/inspector/Value.tsx`). Columns get their widths from the longest value that they can hold, not from the present one.
+- The status line has a fixed width and wraps within the height of the top bar, and the button for Run is as wide for "Pause" as for "Continue".
+- The pipeline diagram is ruled for twelve instructions from the start, and fills.
+
+`frontend/tests/pages/steady.spec.ts` steps through programs and compares where things are.
 
 ## Elevation & Depth
 
@@ -390,7 +403,7 @@ The default container for machine state.
 Every figure, and every table of the Profile page, is numbered (but not Convert's row of bits, a reading of the selected word whose caption starts with "**Meaning.**") and captioned in the serif caption voice, the number set in bold sans ink: "**Figure 1.** slti on the single-cycle datapath..." The caption explains what the reader is looking at in a sentence or two, and tells how to read the drawing when it uses a convention. Empty states use the same caption voice.
 
 ### Struck-Through Old Values
-When a step changes a register, stack word or memory word, the new value is set in ink at 600 weight and the previous value sits beside or beneath it in ink-3, 1px line-through, 400 weight, at about 11px. Flushed pipeline instructions are struck through in ink-3. Nothing is erased.
+When a step changes a register, stack word or memory word, the new value is set in ink at 600 weight and the previous value sits beneath it in ink-3, 1px line-through, 400 weight, at 11px, in a row that is no higher for it. Flushed pipeline instructions are struck through in ink-3. Nothing is erased.
 
 ### PC Chip and Pointer Tags
 The PC chip above the registers is a 32px highlighter-yellow tile (6px radius) holding "PC" in sans 600 12px and the address in mono. HI and LO sit beside it as ruled tiles that take the control tint when changed. In Memory and Stack, pointer tags are small mono labels: PC on yellow, $sp and $fp in paper on ink.
@@ -409,7 +422,7 @@ A textbook multi-cycle pipeline diagram: one row per instruction (mono label), o
 - **Width:** as many columns as its instructions take, except that a stretch of more than 8 cycles in which nothing moves shrinks to three: its first cycle, a break under "…" and its last cycle. The break crosses all rows, so what is above each other still happens at the same time; each block that it crosses is cut by two slanted strokes with paper between them. It scrolls sideways like the datapath figure and the current cycle comes into view; the names stand beside what scrolls (228px, 128px on phones), so that every row keeps its name.
 - **Stages above it:** five tiles, IF to WB, name the instruction in each stage of the highlighted cycle, under a line that says which one that is: sheet fill and a 1px rule-strong border (8px radius), dashed and in ink-3 italics when the stage is empty or holds a bubble.
 - **Highlighted cycle:** the present one, or the one chosen with the slider. The column takes the control tint, its number turns ink, and an ink rule closes it on the right.
-- **Cycle slider:** below the diagram, a control-blue range input between two icon buttons, with "Back to now" beside them. The stages, the highlighted column and the notes about hazards and forwarding follow it; the single-cycle figure and the registers stay at the present, and a line says so. A step brings the present back. The notes and that line come and go with the cycle, so they stand below the slider, which stays under the pointer.
+- **Cycle slider:** below the diagram, a control-blue range input between two icon buttons, with "Back to now" beside them. The stages, the highlighted column and the notes about hazards and forwarding follow it; the single-cycle figure and the registers stay at the present, and a line says so. A step brings the present back. The notes and that line come and go with the cycle, so they stand below the slider, which stays under the pointer, and the caption of the diagram comes last.
 - **Stages of several cycles:** length is duration. The block stretches from the column in which the instruction enters the stage to the one before the next stage, with "held n" (the cycles after the first) in mono 11px, right-aligned 7px inside its right edge. Where the instruction waits for an operand, a cache or a slow unit, the block is filled with correction tint and outlined in correction red, with the count in red at 600 weight. Where it only waits for the instruction ahead, it keeps the fill and the outline of a glyph, with the count in ink-2, so that red shows the cause and not all that stands behind it.
 - **Flushes:** the instruction is struck through in ink-3, each stage it reached is drawn like an idle unit of the datapath, and a red "flushed" note follows the last one.
 
