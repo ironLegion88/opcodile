@@ -181,3 +181,7 @@
 :root .monaco-editor .find-widget > .button.toggle { width: 24px; height: 100%; }
 :root .monaco-editor .find-widget > :is(.find-part, .replace-part) { margin-left: 23px; }
 :root .monaco-editor .find-widget.narrow-find-widget { max-width: 280px !important; } /* room to type beside them */
+
+/* The list of commands (F1) has nothing to wait for, and its progress bar has no name. Monaco leaves a strip of 5 pixels if no command matches. */
+:root .quick-input-widget .monaco-progress-container { display: none; }
+:root .quick-input-list .monaco-list:not(:has(.monaco-list-row))::after { content: "No matching command"; display: block; padding: 1px 11px; }
