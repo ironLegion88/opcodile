@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
 export { expect };
@@ -76,6 +77,15 @@ export async function replace(page: Page, source: string) {
     editor.getEditors()[0].trigger('keyboard', 'paste', { text, pasteOnNewLine: false });
   }, source);
   await expect.poll(async () => (await kept(page))?.source).toBe(source);
+}
+
+/** The challenge in a file of its own that the specification shows: "Twice as much", with one test. */
+export const challengeFile = () => /```toml\n((?:(?!```)[^])*starter = (?:(?!```)[^])*)```/.exec(readFileSync('../docs/spec/challenge-v1.md', 'utf8').replace(/\r/g, ''))![1];
+
+/** Opens a challenge from a file on Practice. */
+export async function chooseChallenge(page: Page, content: string, name = 'week-3.toml') {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open a challenge file…' }).click()]);
+  await chooser.setFiles({ name, mimeType: 'application/toml', buffer: Buffer.from(content) });
 }
 
 /** The header's list of programs. */
