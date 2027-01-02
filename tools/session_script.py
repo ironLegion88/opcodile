@@ -64,6 +64,28 @@ TALKS = {
     "draws": ".data\nstart: .word 1\n.text\nli $v0, 30\nsyscall\nli $v0, 1\nsyscall\nli $v0, 41\nli $a0, 0\nsyscall\nli $v0, 1\nsyscall\n",
     "asks again": ".data\nstart: .word 1\n.text\nmain: li $v0, 12\nsyscall\nb main\n"}
 
+# The file of a challenge, as somebody writes one. No mistake in its TOML: Python's words for those change with its version
+OWN = """format = 1
+id = "a-task"
+version = 1
+isa = "mips32"
+title = "Twice"
+topic = "Week 3"
+level = "Core"
+teaches = "Something."
+brief = '''
+Leave twice `$a0` in `$s0`, even if it is \u2212 or 0.
+'''
+starter = ".text\\n"
+[timing]
+branch_stage = "EX"
+l1d = { size = 256, miss_penalty = 20 }
+[[test]]
+name = "four"
+registers = { "$a0" = 4 }
+registers_after = { "$s0" = 8 }
+"""
+
 
 class Script:
     def __init__(self):
@@ -208,6 +230,8 @@ class Script:
         for program in ("no label", "errors"):
             ask(f"sum, {program}: load a test", "load_test", {"source": SUMS[program], "challenge": SUM, "test": 0})
         ask("a challenge with a key too many", "check", {"source": "", "challenge": {**SUM, "hint": "x"}, "test": 0})
+        for name, text in (("one of somebody's own", OWN), ("one without a test", OWN[:OWN.index("[[test]]")]), ("no text", None)):
+            ask(f"read a challenge: {name}", "read_challenge", {"text": text})
 
         self.load("loop", LOOP)
         ask("loop: run", "run")

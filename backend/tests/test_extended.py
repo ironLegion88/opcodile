@@ -3,6 +3,7 @@
 step_backward exactness, the state JSON contract and the new REST endpoints."""
 import json
 import re
+import sys
 import threading
 import time
 
@@ -1492,6 +1493,11 @@ def test_challenge_endpoints(client):
     state = client.post("/api/challenge/load", json=request).get_json()
     check_contract(state)
     assert state["state"] == "loaded" and state["registers"][4] == 20
+    text = "\n".join([*(f"{key} = {json.dumps(task[key])}" for key in task if key not in ("solution", "test")),
+                      '[[test]]', 'name = "one"', 'registers_after = { "$s0" = 21 }'])
+    read = client.post("/api/challenge/read", json={"text": text}).get_json()
+    assert sys.version_info < (3, 11) or (read["timing"] is None and read["challenge"]["test"] == [{"name": "one", "registers_after": {"$s0": 21}}])
+    assert client.post("/api/challenge/read", json={"text": "id = 1"}).status_code == 400
     for route in ("check", "load"):
         assert client.post(f"/api/challenge/{route}", json={**request, "test": 1}).status_code == 400
         assert client.post(f"/api/challenge/{route}", data="{").status_code == 400

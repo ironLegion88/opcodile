@@ -1,5 +1,5 @@
 import type { ChallengeSpec, Costs } from '../../isa/challenge';
-import type { AssembleResult, ConfigPatch, PipelineState, SimState } from '../types';
+import type { AssembleResult, ConfigPatch, PipelineState, SimConfig, SimState } from '../types';
 
 /**
  * What the UI asks of a simulator, wherever it runs. Every implementation keeps these rules, so its
@@ -43,6 +43,8 @@ export interface Engine {
   pipeline(cycle: number): Promise<PipelineState>;
   memory(addr: number, words: number): Promise<MemoryWindow>;
   setConfig(config: ConfigPatch): Promise<SimState & { message?: string }>;
+  /** What the text of a challenge.toml says. Refused if it breaks a rule of the format, with words for its author. */
+  readChallenge(text: string): Promise<ChallengeFile>;
   /**
    * What one test of a challenge (its number, from 0) says about a program. It runs on a machine of its own, with the
    * settings of the challenge, so nothing that the other calls give changes.
@@ -54,6 +56,9 @@ export interface Engine {
    */
   loadTest(source: string, challenge: ChallengeSpec, test: number): Promise<SimState>;
 }
+
+/** A challenge as somebody wrote it in a file, and the whole configuration that its cycles are counted on, if it says one. */
+export interface ChallengeFile { challenge: ChallengeSpec & { readonly starter?: string }; timing: SimConfig | null }
 
 export interface EngineEvents {
   /** A state reported during a run. */

@@ -61,6 +61,8 @@ export class FakeEngine implements Engine {
   setConfig = vi.fn(async (config: ConfigPatch): Promise<SimState & { message?: string }> =>
     this.current = { ...this.current, config: { ...this.current.config, ...config } as SimConfig });
 
+  /** It reads JSON, and takes the settings as they are. */
+  readChallenge = vi.fn<Engine['readChallenge']>(async (text) => { const challenge = JSON.parse(text); return { challenge, timing: challenge.timing ?? null }; });
   check = vi.fn<Engine['check']>(async () =>
     ({ status: 'passed', message: null, line: null, expected: null, actual: null, costs: { instructions: 1, cycles: 5, stalls: 0 }, goals: [] }));
   loadTest = vi.fn<Engine['loadTest']>((source) => Promise.resolve(this.hold(this.read(source)))); // as soon as load(): answers come in order
