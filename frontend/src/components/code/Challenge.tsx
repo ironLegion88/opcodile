@@ -1,0 +1,188 @@
+'use client';
+
+import { Fragment, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
+import { challengeOf, isaOf } from '@/isa';
+import type { ChallengeEntry } from '@/isa/challenge';
+import { costText, goalLines, machineText, messageParts, RESULT, testLines, verdict } from '@/lib/challenge';
+import type { TestResult } from '@/lib/engine';
+import { useStudio } from '@/lib/store';
+import ChallengeLink from './ChallengeLink';
+
+const BUTTON = 'h-8 px-3 rounded-lg border border-edge bg-sheet text-[12.5px] text-ink hover:border-ink-3 hover:bg-paper';
+const CODE = 'font-mono text-[0.88em] bg-figure px-1 rounded';
+const PROSE = 'serif text-[15.5px] leading-[1.55] text-ink max-w-[68ch]';
+
+/** A text with code in backquotes. */
+const Marked = ({ text }: { text: string }) => text.split('`').map((part, i) => (i % 2 ? <code key={i} className={CODE}>{part}</code> : <Fragment key={i}>{part}</Fragment>));
+
+/** What a check says about a test. The lines that it names lead to those of the program. */
+const Message = ({ result }: { result: TestResult }) => messageParts(result).map(({ text, code, line }, i) => (code ? <code key={i} className={CODE}>{text}</code>
+  : line ? <button key={i} onClick={() => useStudio.getState().goToLine(line)} className="text-control underline underline-offset-3 decoration-1">{text}</button>
+    : <Fragment key={i}>{text}</Fragment>));
+
+/** The task: paragraphs, and lists of the lines that begin with "- ". */
+function Brief({ text }: { text: string }) {
+  return (
+    <div className={`${PROSE} flex flex-col gap-2`}>
+      {text.trim().split(/\n\s*\n/).map((paragraph, i) => {
+        const lines = paragraph.split('\n'), items = lines.filter((l) => l.startsWith('- ')), words = lines.filter((l) => !l.startsWith('- ')).join(' ');
+        return (
+          <Fragment key={i}>
+            {words && <p className="m-0"><Marked text={words} /></p>}
+            {items.length > 0 && <ul className="m-0 pl-5 list-disc">{items.map((item) => <li key={item}><Marked text={item.slice(2)} /></li>)}</ul>}
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+function Values({ label, lines }: { label: string; lines: string[] }) {
+  return lines.length > 0 && (
+    <div className="contents">
+      <dt className="text-[12px] text-ink-3 leading-[1.6]">{label}</dt>
+      <dd className="m-0 min-w-0 mono text-[12.5px] leading-[1.55] text-ink [overflow-wrap:anywhere]">{lines.map((l, i) => <span key={i} className="block whitespace-pre-wrap">{l}</span>)}</dd>
+    </div>
+  );
+}
+
+interface TestProps { entry: ChallengeEntry; at: number; result: TestResult | undefined; open: boolean; toggle: () => void }
+
+function Test({ entry: { spec, timing }, at, result, open, toggle }: TestProps) {
+  const chosen = useStudio((s) => s.test === at), busy = useStudio((s) => s.busy);
+  const test = spec.test[at], bad = result?.status === 'failed' || result?.status === 'goal-missed';
+  const { given, typed, expected, printed } = testLines(spec, test), secret = test.hidden && !bad;
+  return (
+    <li data-test={at} className="border-t border-rule first:border-t-0">
+      <button onClick={toggle} aria-expanded={open} className="w-full min-h-9 py-1.5 flex items-start gap-x-2 text-left text-[13px] hover:bg-figure rounded">
+        <ChevronRight size={14} aria-hidden="true" className={`mt-[3px] shrink-0 text-ink-3 ${open ? 'rotate-90' : ''}`} />
+        <span className={`w-[104px] shrink-0 flex items-center gap-1 font-semibold ${bad ? 'text-correction' : result?.status === 'passed' ? 'text-ink' : 'font-normal text-ink-3'}`}>
+          {result?.status === 'passed' && <Check size={14} strokeWidth={2.4} aria-hidden="true" />}
+          {bad && <X size={14} strokeWidth={2.4} aria-hidden="true" />}
+          {RESULT[result?.status ?? 'not-built']}
+        </span>
+        <span className="flex-1 min-w-0 text-ink">{test.name}</span>
+        {result?.costs && <span className="shrink-0 mono text-[12px] leading-[19px] text-ink-2">{costText(result.costs, timing !== null)}</span>}
+      </button>
+      {open && (
+        <div className="pl-[22px] pb-3 flex flex-col items-start gap-2">
+          {result?.message && <p className="m-0 text-[13.5px] text-ink [overflow-wrap:anywhere]"><Message result={result} /></p>}
+          {secret ? <p className="m-0 text-[13px] text-ink-2">You see its values if it fails.</p> : (
+            <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+              <Values label="Given" lines={given} />
+              <Values label="Typed" lines={typed} />
+              <Values label="Expected" lines={expected} />
+              {printed !== null && <Values label="Printed" lines={printed.replace(/\n$/, '').split('\n')} />}
+              <Values label="Goal" lines={goalLines(spec, test)} />
+            </dl>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button onClick={() => void useStudio.getState().stepThrough(at)} aria-disabled={busy || undefined} className={`${BUTTON} aria-disabled:opacity-50`}>Step through this test</button>
+            {chosen && <span className="text-[12.5px] text-ink-2">Run, Step and Reset start from it.</span>}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The next challenge of the same set, or null after the last one. */
+function nextOf(name: string): ChallengeEntry | null {
+  const [isa, id] = name.split('/'), set = isaOf(isa).challengeSets.find((s) => s.challenges.includes(id));
+  const next = set?.challenges[set.challenges.indexOf(id) + 1];
+  return next === undefined ? null : challengeOf(`${isa}/${next}`);
+}
+
+/**
+ * The challenge that the program in the editor is for: its task, its tests and what they say. `beside`: it shares its
+ * height with the editor, so that it scrolls by itself.
+ */
+export default function Challenge({ beside }: { beside: boolean }) {
+  const name = useStudio((s) => s.challenge), doc = useStudio((s) => s.doc), entry = name === null ? null : challengeOf(name);
+  return entry && <Section key={doc} name={name!} entry={entry} beside={beside} />;
+}
+
+function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry; beside: boolean }) {
+  const { spec, timing } = entry;
+  const checked = useStudio((s) => s.checked), solved = useStudio((s) => s.solved[name]), own = useStudio((s) => s.own);
+  const hints = useStudio((s) => s.hints), folded = useStudio((s) => s.folded), chosen = useStudio((s) => s.test);
+  const edited = useStudio((s) => !!s.checked && s.checked.source !== s.source);
+  const { check, setFolded, showHint, startAgain } = useStudio.getState();
+  const body = useRef<HTMLDivElement>(null), head = useRef<HTMLHeadingElement>(null);
+  const asked = useRef<number | null>(null); // the hint that gets the focus: its button can be gone by then
+  const results = checked?.results ?? [], running = !!checked?.running, run = checked && !running ? checked.run : null;
+  const failed = results.findIndex((r) => r.status !== 'passed'), guide = isaOf(spec.isa).guides.find((g) => g.id === spec.guide);
+  const allHints = spec.hints ?? [], next = solved ? nextOf(name) : null;
+
+  // What the learner opened or closed holds until there are other results
+  const [toggled, setToggled] = useState<{ run: number | null; rows: Record<number, boolean> }>({ run, rows: {} });
+  const first = run === null ? chosen : failed;
+  const isOpen = (at: number) => (toggled.run === run ? toggled.rows[at] : undefined) ?? at === first;
+  const toggle = (at: number) => setToggled({ run, rows: { ...(toggled.run === run && toggled.rows), [at]: !isOpen(at) } });
+
+  // A long task must not hide what its check says. Only where the section scrolls by itself: the page stays where it is
+  const seen = useRef(run);
+  useEffect(() => {
+    if (run === seen.current) return;
+    seen.current = run;
+    const el = body.current, to = el?.querySelector<HTMLElement>(failed < 0 ? '[data-solved]' : `[data-test="${failed}"]`);
+    if (run === null || !beside || !el || !to) return;
+    // No further than it must, so that as much of the task as can be stays in view
+    const end = to.offsetTop + Math.min(to.offsetHeight, el.clientHeight - 24) + 12;
+    if (end > el.scrollTop + el.clientHeight) el.scrollTop = end - el.clientHeight;
+    else if (to.offsetTop < el.scrollTop) el.scrollTop = to.offsetTop - 12;
+  }, [run, failed, beside]);
+
+  const said = run === null ? null : verdict(spec, results);
+  return (
+    <section aria-labelledby="challenge-h" className={`flex flex-col min-w-0 bg-paper border-b border-rule ${beside ? 'max-h-1/2 short:max-h-none' : ''}`}>
+      <div className="shrink-0 flex items-center gap-2 pl-2 pr-4 py-2">
+        <button onClick={() => setFolded(!folded)} aria-expanded={!folded} aria-label="Task and tests" title={folded ? 'Show the task and the tests' : 'Show only the title'}
+          className="h-8 w-8 shrink-0 grid place-items-center rounded-lg text-ink-2 hover:bg-figure hover:text-ink">
+          <ChevronDown size={17} strokeWidth={1.8} className={folded ? '-rotate-90' : ''} />
+        </button>
+        <h2 ref={head} tabIndex={-1} id="challenge-h" className="m-0 min-w-0 text-[16px] font-bold"><span className="sr-only">Challenge: </span>{spec.title}</h2>
+        {solved && <span className="shrink-0 flex items-center gap-1 text-[12.5px] text-ink-2"><Check size={14} strokeWidth={2.4} aria-hidden="true" className="text-ink" />Solved</span>}
+        <span className="flex-1" />
+        <button onClick={running ? undefined : () => void check()} aria-disabled={running || undefined} className={`${BUTTON} shrink-0 font-semibold px-4 aria-disabled:opacity-50`}>Check</button>
+      </div>
+      <p role="status" className={folded && (running || said) ? 'm-0 pl-4 sm:pl-12 pr-4 pb-2.5 text-[13px] text-ink-2' : 'sr-only'}>{running ? 'Checking…' : said}</p>
+      {!folded && (
+        <div ref={body} className={`relative pl-4 sm:pl-12 pr-4 pb-4 flex flex-col gap-3 ${beside ? 'min-h-0 overflow-y-auto short:overflow-visible' : ''}`}>
+          <Brief text={spec.brief} />
+          {timing && <p className="m-0 text-[13px] text-ink-2 max-w-[75ch]">Cycles are counted with {machineText(timing)}.</p>}
+          <p className="m-0 flex flex-wrap gap-x-3 text-[12.5px] text-ink-3">
+            <span>{spec.topic}</span><span>{spec.level}</span>
+            {guide && <Link href={`/learn#${guide.id}`}>Guide: {guide.title}</Link>}
+            <Link href="/practice">All challenges</Link>
+          </p>
+          {solved && (
+            <div data-solved className="flex flex-col gap-1 border-t border-rule pt-3">
+              <p className={`m-0 ${PROSE}`}><Marked text={spec.teaches} /></p>
+              {next && (
+                <p className="m-0 text-[13px]">Next: <ChallengeLink name={`${next.spec.isa}/${next.spec.id}`}>{next.spec.title}</ChallengeLink></p>
+              )}
+            </div>
+          )}
+          <div className="flex flex-col">
+            {edited && !running && <p className="m-0 mb-1.5 text-[12.5px] text-ink-2">You have changed the program since this check.</p>}
+            <ol aria-label="Tests" className="m-0 p-0 list-none border-y border-rule">
+              {spec.test.map((t, at) => <Test key={t.name} entry={entry} at={at} result={results[at]} open={isOpen(at)} toggle={() => toggle(at)} />)}
+            </ol>
+          </div>
+          {hints > 0 && (
+            <ol aria-label="Hints" className={`m-0 pl-5 list-decimal flex flex-col gap-1 ${PROSE}`}>
+              {allHints.slice(0, hints).map((hint, i) => <li key={hint} tabIndex={-1} ref={(el) => { if (el && asked.current === i) { asked.current = null; el.focus(); } }}><Marked text={hint} /></li>)}
+            </ol>
+          )}
+          <div className="flex flex-wrap gap-2 empty:hidden">
+            {(run !== null || hints > 0) && hints < allHints.length && <button onClick={() => { asked.current = hints; showHint(); }} className={BUTTON}>{hints ? `Next hint (${hints + 1} of ${allHints.length})` : 'Show a hint'}</button>}
+            {own && <button onClick={() => { head.current?.focus(); startAgain(); }} className={BUTTON}>Start over</button>}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

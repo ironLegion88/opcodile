@@ -2,12 +2,14 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import Challenge from '@/components/code/Challenge';
 import NextInstruction from '@/components/code/NextInstruction';
 import ProgramTabs from '@/components/code/ProgramTabs';
 import Inspector from '@/components/inspector/Inspector';
 import Page from '@/components/shell/Page';
 import { useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
+import { useMedia } from '@/lib/useMedia';
 
 const CodeEditor = dynamic(() => import('@/components/code/CodeEditor'), { ssr: false, loading: () => <div className="h-full bg-sheet" /> });
 
@@ -29,10 +31,12 @@ function Problems() {
 export default function CodePage() {
   const DatapathFigure = useIsa().figure.Component;
   const { decoded, act, ended, changeTick } = useMachine();
+  const beside = useMedia('(min-width: 1024px)');
   return (
-    // Phones read top to bottom: what happens next, the code, then the machine state.
+    // Phones read top to bottom: the task, if the program is for a challenge, what happens next, the code, then the machine state.
     // From lg up the editor holds the left column and the other two stack on the right.
     <Page className="lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,46fr)_minmax(0,54fr)] lg:grid-rows-[auto_minmax(0,1fr)] min-h-0">
+      {!beside && <Challenge beside={false} />}
       <div className="px-5 pt-5 pb-3 flex flex-col gap-4 border-b border-rule min-w-0 lg:col-start-2 lg:row-start-1">
         <NextInstruction />
         <div className="relative flex flex-col gap-1">
@@ -42,7 +46,10 @@ export default function CodePage() {
       </div>
       <section aria-label="Editor" className="flex flex-col min-w-0 min-h-[60vh] lg:min-h-0 border-b lg:border-b-0 lg:border-r border-rule bg-sheet lg:col-start-1 lg:row-start-1 lg:row-span-2">
         {/* Not the whole of a short window: over the editor, the wheel and a finger scroll the program, not the page */}
-        <ProgramTabs className="flex-1 min-h-0 short:flex-none short:h-[50vh]"><CodeEditor /></ProgramTabs>
+        <ProgramTabs className="flex-1 min-h-0 flex flex-col">
+          {beside && <Challenge beside />}
+          <div className="flex-1 min-h-0 short:flex-none short:h-[50vh]"><CodeEditor /></div>
+        </ProgramTabs>
         <Problems />
         <p className="px-4 py-2 border-t border-rule text-[12px] text-ink-3 bg-paper">
           Click a line number to set a breakpoint (F9). F5 runs or continues, F10 steps, Shift+F10 steps back. Ctrl+M (Mac: Ctrl+Shift+M) lets Tab leave the editor.
