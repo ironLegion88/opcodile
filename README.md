@@ -52,6 +52,7 @@ It's a web app built for people learning computer architecture on their own. The
 
 - **Convert:** assemble or disassemble, view words in hex, binary or decimal, read any word bit by bit, and export `.s`, `.hex` or `.bin`
 - **Learn:** eight example programs (procedures and the stack, console I/O, memory and caches, pipeline hazards, floating point), each opening in the editor with breakpoints where the interesting thing happens, plus short guides, a searchable instruction reference, a syscall table and answers to common questions
+- **Practice:** nine short tasks to solve in the editor, from adding three numbers to a loop that wastes no cycles. The simulator runs your program on the values of each test and says what it expected; you can step through the test that failed, ask for a hint, and see which ones you have solved. A link such as `/?challenge=sum-array` opens one
 - Several programs at once, as tabs over the editor, kept in your browser with their breakpoints until you delete them; changing an example makes a program of your own
 - Light and dark themes, a layout that reflows for phones, and shareable deep links such as `/?example=factorial&step=22&input=5&tab=stack`
 
@@ -135,7 +136,7 @@ npm run dev:http                           # the app, using that server
 
 ```mermaid
 flowchart LR
-  UI["Next.js app<br/>Code · Datapath · Memory<br/>Profile · Convert · Learn"] --> Store["zustand store"]
+  UI["Next.js app<br/>Code · Datapath · Memory<br/>Profile · Convert · Learn<br/>Practice"] --> Store["zustand store"]
   Store --> Engine["Engine interface<br/>frontend/src/lib/engine/"]
   Engine --> Worker["Web Worker<br/>Python in WebAssembly (Pyodide)"]
   Engine -. "npm run dev:http" .-> Flask["Flask API<br/>backend/app.py"]
@@ -154,7 +155,7 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 ```text
 isa/mips32/               instructions.toml, the instruction table; registers.toml; environment.toml, the memory map, exceptions and syscalls; generated table.json and golden.json
 tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; challenges.py checks the challenges and writes what the pages need of them; check_pull_request.py points out what a change does beyond its purpose; session_script.py prints the answer to every kind of request
-challenges/mips32/        tasks with tests, which the simulator checks; the pages do not show them yet. challenges/README.md says how to write one
+challenges/mips32/        the tasks of Practice with their tests, which the simulator checks. challenges/README.md says how to write one
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    base.py, what an instruction set must provide; bit-field helpers
@@ -177,7 +178,7 @@ backend/
 frontend/src/
   isa/                    what the pages need to know of an instruction set, and helpers that read it
     mips32/               MIPS32: generated table, decoder, datapath figure, register panels, editor language, examples, texts of Learn
-  app/                    routes: / (Code), datapath, memory, profile, convert, learn
+  app/                    routes: / (Code), datapath, memory, profile, convert, learn, practice
   components/             editor, inspector, pipeline figure, app shell
   lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, number formats
 frontend/tests/unit/      unit tests of lib/ and isa/ (Vitest)
@@ -232,7 +233,7 @@ Ideas being explored, roughly in order:
 - A public copy, to use without installing anything
 - Map lines of C to the MIPS they compile to
 - More pipeline, hazard and cache policies to compare side by side
-- Guided challenges and progress tracking for self-study, in a section called Opcade
+- More challenges, and ways to compare your program with a solution
 - More instruction sets on the same views, starting with RISC-V (RV32I)
 - A Rust core compiled to WebAssembly, for longer programs
 - RTL (Verilog/VHDL) and FPGA back ends, checked instruction by instruction against the software model
