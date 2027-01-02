@@ -78,7 +78,7 @@ for (const theme of ['light', 'dark']) {
     await expect(section.getByText('Goal missed')).toBeVisible();
     await section.getByRole('button', { name: 'Show a hint' }).click();
     await look('a goal missed, with a hint');
-    await replace(page, readFileSync('../challenges/mips32/no-stalls/solution.s', 'utf8').replace(/\r/g, '').replace(/^[ \t]+/gm, ''));
+    await replace(page, readFileSync('../challenges/mips32/no-stalls/solution.s', 'utf8').replace(/\r/g, ''));
     await section.getByRole('button', { name: 'Check' }).click();
     await expect(section.getByText('Solved', { exact: true })).toBeVisible();
     await look('solved');

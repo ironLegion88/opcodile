@@ -57,8 +57,10 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await expect(page.locator('.monaco-editor .active-line-number')).toHaveText('5');
 
   // The machine is at that test, and Reset goes back to it
-  await tests.last().getByRole('button', { name: 'Step through this test' }).click();
+  const through = tests.last().getByRole('button', { name: 'Step through this test' });
+  await through.click();
   await expect(status(page)).toHaveText(/^Loaded · stopped before line 2/);
+  await expect(through).toBeEnabled(); // until then the page ignores Run and Step
   await page.keyboard.press('F10');
   await expect(status(page)).toHaveText(/ · step 1$/);
   await page.keyboard.press('F10');

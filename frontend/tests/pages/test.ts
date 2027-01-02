@@ -63,11 +63,14 @@ export const kept = (page: Page) => page.evaluate(() => {
   return JSON.parse(localStorage.getItem(`opcodile.doc.v1.${left.front}`)!) as { name: string; source: string; breakpoints: number[] } | null;
 });
 
-/** Replaces the text in the editor. Lines must not begin with spaces: the editor indents each line like the one before it. */
+/** Replaces the text in the editor, as by pasting. Not with insertText(), for which the editor indents the lines, and which Firefox does twice. */
 export async function replace(page: Page, source: string) {
   await page.locator('.monaco-editor textarea').first().focus();
   await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.insertText(source);
+  await page.evaluate((text) => {
+    const { editor } = (window as unknown as { monaco: { editor: { getEditors(): { trigger(by: string, command: string, args: object): void }[] } } }).monaco;
+    editor.getEditors()[0].trigger('keyboard', 'paste', { text, pasteOnNewLine: false });
+  }, source);
   await expect.poll(async () => (await kept(page))?.source).toBe(source);
 }
 
