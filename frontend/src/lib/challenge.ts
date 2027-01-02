@@ -75,14 +75,15 @@ export interface MessagePart { text: string; code?: boolean; line?: number }
 
 /**
  * What a check says about a test, in parts: code, which has backquotes there, the lines of the program that it names, and
- * the rest. What the program printed or stored is in double quotes and can hold anything, so it stays as it is.
+ * the rest. What the program printed or stored is in double quotes and can hold anything, so it stays as it is. A line of
+ * the output is called that, and is none of the program.
  */
 export function messageParts({ message, line }: Pick<TestResult, 'message' | 'line'>): MessagePart[] {
   const parts: MessagePart[] = [];
   let at = 0;
-  for (const m of (message ?? '').matchAll(/"[^]*?"(?=[,.\s]|$)|`([^`]*)`|\blines? (\d+)(?: to \d+)?/gi)) {
+  for (const m of (message ?? '').matchAll(/"[^]*?"(?=[,.\s]|$)|`([^`]*)`|\blines? (\d+)\b(?: to \d+)?(?! of the output)/gi)) {
     const [all, code, first] = m;
-    if (code === undefined && (first === undefined || line === null)) continue; // without a line of the program, it is one of the output
+    if (code === undefined && (first === undefined || line === null)) continue;
     if (m.index > at) parts.push({ text: message!.slice(at, m.index) });
     parts.push(code === undefined ? { text: all, line: Number(first) } : { text: code, code: true });
     at = m.index + all.length;

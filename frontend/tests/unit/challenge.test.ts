@@ -87,6 +87,11 @@ describe('the sentence about a test', () => {
     expect(marked('Still running after 20,000 instructions, going round lines 4 to 9.', 4)).toBe('Still running after 20,000 instructions, going round [lines 4 to 9|4].');
   });
 
+  it('leads to no line of the output', () => {
+    expect(marked('Line 1 of the output is "-7", expected "12". Line 12 prints `$a0`, which was never set.', 12)).toBe('Line 1 of the output is "-7", expected "12". [Line 12|12] prints <$a0>, which was never set.');
+    expect(marked('Line 12 of the output is missing: it should be "b". The test puts a value in `$a0` before the program starts. Lines 3 and 5 replace it.', 3)).toBe('Line 12 of the output is missing: it should be "b". The test puts a value in <$a0> before the program starts. [Lines 3|3] and 5 replace it.');
+  });
+
   it('leads to the line that it is about if it names none', () => {
     expect(marked('`$s0` is 99, expected 0.', 7)).toBe('<$s0> is 99, expected 0. [See line 7|7]');
     expect(marked('`$s0` is 99, expected 0.')).toBe('<$s0> is 99, expected 0.');
