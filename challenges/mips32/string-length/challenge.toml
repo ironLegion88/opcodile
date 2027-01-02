@@ -7,7 +7,7 @@ topic = "Basics"
 level = "Core"
 teaches = "A text is characters at addresses 1 byte apart, and a zero byte says where it ends."
 brief = '''
-`$a0` holds the address of a text, which ends with a zero byte as `.asciiz` writes it.
+When your program starts, `$a0` holds the address of a text, which ends with a zero byte as `.asciiz` writes it.
 Leave the number of its characters in `$s0`. The zero byte does not count.
 
 A text can be empty: then the number is 0.

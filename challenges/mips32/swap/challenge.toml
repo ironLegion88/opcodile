@@ -7,7 +7,7 @@ topic = "Basics"
 level = "Start here"
 teaches = "Only loads and stores touch memory: everything between them happens in registers."
 brief = '''
-`$a0` holds the address of one word in memory, and `$a1` the address of another.
+When your program starts, `$a0` holds the address of one word in memory, and `$a1` the address of another.
 Swap the two words.
 
 Both can be the same address: then the word stays as it is.

@@ -7,7 +7,7 @@ topic = "Basics"
 level = "Start here"
 teaches = "An array is words at addresses 4 bytes apart: a loop moves an address along it."
 brief = '''
-`$a0` holds the address of the first word of an array, and `$a1` how many words it has.
+When your program starts, `$a0` holds the address of the first word of an array, and `$a1` how many words it has.
 Leave their sum in `$s0`.
 
 An array can be empty: then the sum is 0.

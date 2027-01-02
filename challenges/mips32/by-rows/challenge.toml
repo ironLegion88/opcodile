@@ -9,6 +9,8 @@ teaches = "A miss brings in the words beside the one that was asked for, so a pr
 brief = '''
 `sum(matrix, rows, columns)` adds all words of a matrix. In memory its rows stand one behind the other.
 
+The address of the matrix comes in `$a0`, how many rows it has in `$a1` and how many columns in `$a2`, and the sum goes in `$v0`.
+
 The result is right, but the routine goes down the columns, and nearly every load misses the cache. Change it so that 8 rows of 16 words take at most 2,400 cycles. The result has to stay right, for other sizes too.
 '''
 hints = [

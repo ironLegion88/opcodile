@@ -20,7 +20,7 @@ topic = "Basics"
 level = "Start here"
 teaches = "An instruction can use the same register twice."
 brief = '''
-`$a0` holds a number. Leave twice that number in `$s0`.
+When your program starts, `$a0` holds a number. Leave twice that number in `$s0`.
 '''
 hints = ["Which instruction adds two registers?"]
 
@@ -84,13 +84,13 @@ Each challenge is in exactly one set.
 |---|---|---|
 | `format` | required | `1` |
 | `id` | required | the name of the folder: lower-case words of letters and digits joined by `-`. It is in links and in saved work, so it never changes and is never used again |
-| `version` | required | the challenge's own version, from 1. Raise it when the task, a test or a goal changes |
+| `version` | required | the challenge's own version, from 1. Raise it when the task, a test or a goal changes, but not for a better wording of the same task |
 | `isa` | required | the instruction set, which is the name of the folder above |
 | `title` | required | |
 | `topic` | required | one of those of the examples: `Basics`, `Procedures & stack`, `Memory & cache`, `Pipeline`, `Floating point`, `Console I/O` |
 | `level` | required | `Start here`, `Core` or `Deeper` |
 | `teaches` | required | the one idea, in one sentence. Learners see it after solving |
-| `brief` | required | the task: paragraphs, lines that begin with `- `, and code in backquotes. Nothing else is markup |
+| `brief` | required | the task: paragraphs, lines that begin with `- `, and code in backquotes. Nothing else is markup. Say where the values are, and that they are there when the program starts |
 | `hints` | | a list of texts, from general to specific |
 | `guide` | | the id of a guide on the Learn page: `calls` (procedure calls and the stack), `stepping`, `console` or `figure` (the datapath figure) |
 | `routine` | | a label. Every test then calls it. Without it, every test runs the program from its start |
@@ -250,9 +250,9 @@ title = "Twice as much"
 topic = "Week 3"
 level = "Core"
 teaches = "An instruction can use the same register twice."
-brief = "`$a0` holds a number. Leave twice that number in `$s0`."
+brief = "When your program starts, `$a0` holds a number. Leave twice that number in `$s0`."
 starter = '''
-# $a0: a number
+# At the start $a0 holds a number
 # Leave twice that number in $s0
 .text
 

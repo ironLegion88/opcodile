@@ -7,7 +7,7 @@ topic = "Basics"
 level = "Start here"
 teaches = "A branch skips instructions when a comparison holds, and signed numbers need a comparison for signed numbers."
 brief = '''
-`$t0` and `$t1` each hold a signed number. Leave the larger of the two in `$t2`.
+When your program starts, `$t0` and `$t1` each hold a signed number. Leave the larger of the two in `$t2`.
 '''
 hints = [
   "Put one of them in `$t2` first. When is that wrong?",

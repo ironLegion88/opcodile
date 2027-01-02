@@ -9,6 +9,8 @@ teaches = "The order of independent instructions decides how long the pipeline w
 brief = '''
 `sum(numbers, count)` works, but on this pipeline each number costs 8 cycles for 5 instructions.
 
+The address of the first number comes in `$a0` and how many there are in `$a1`, and the sum goes in `$v0`.
+
 Change it so that 40 numbers take at most 250 cycles. The result has to stay right, for one number too.
 '''
 hints = [
