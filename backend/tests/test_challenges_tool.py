@@ -132,8 +132,9 @@ def test_try(capsys, tmp_path):
     program = tmp_path / "mine.s"
     program.write_text("li $s0, 4", encoding="utf-8")
     assert challenges.main(["try", "sum-array", str(program)]) == 1
-    assert capsys.readouterr().out == ("passed  three numbers\n        1 instruction\n"
-                                       "FAILED  an empty array: `$s0` is 4, expected 0.\n        1 instruction\n")
+    assert capsys.readouterr().out == ("passed  three numbers\n        1 instruction\n" + "".join(
+        f"FAILED  {name}: `$s0` is 4, expected {expected}. The test puts values in `$a0` and `$a1` before the program starts, and the program "
+        "reads none of them.\n        1 instruction\n" for name, expected in (("five numbers", 49), ("an empty array", 0))))
     program.write_bytes(b"\xef\xbb\xbf.text\nli $s0, 4")      # with a mark, as from Notepad
     assert challenges.main(["try", "sum-array", str(program)]) == 1 and "passed  three numbers" in capsys.readouterr().out
     program.write_bytes(b"# caf\xe9\n.text\nli $s0, 4")        # not UTF-8
@@ -197,16 +198,16 @@ def test_grade_runs_every_program_again(tmp_path, capsys):
     assert code == 0 and set(rows) == {"ana/sum-array.s", "ben/sum-array.s", "cem/sum-array.s"}
     for name in ("ana", "cem"):
         row = rows[f"{name}/sum-array.s"]
-        assert (row["solved"], row["tests passed"], row["tests"], row["message"], row["note"]) == ("yes", "2", "2", "", "")
+        assert (row["solved"], row["tests passed"], row["tests"], row["message"], row["note"]) == ("yes", "3", "3", "", "")
         assert row["challenge"] == "mips32/sum-array" and int(row["instructions"]) > 0 and row["cycles"] == ""
     row = rows["ben/sum-array.s"]
-    assert (row["solved"], row["tests passed"]) == ("no", "1") and row["message"].startswith("an empty array: ")
+    assert (row["solved"], row["tests passed"]) == ("no", "2") and row["message"].startswith("an empty array: ")
     assert "3 programs graded: 2 solved, 1 not. 0 files not graded" in capsys.readouterr().out
 
 
 def test_the_saved_file_says_what_a_check_says():
     result = challenges.Entry(challenges.CHALLENGES / "mips32" / "sum-array").results(SAVED)
-    assert [r["status"] for r in result] == ["passed", "passed"]
+    assert [r["status"] for r in result] == ["passed"] * 3
     assert f"{result[0]['costs']['instructions']} instructions" in SAVED
 
 
@@ -283,7 +284,7 @@ def test_grade_goes_on_after_a_program_that_breaks_the_simulator(tmp_path, monke
 
 def test_grade_stops_as_the_page_does_and_shows_what_cycles_cost(tmp_path):
     cycles = (challenges.CHALLENGES / "mips32" / "no-stalls" / "solution.s").read_text(encoding="utf-8")
-    block = SAVED[SAVED.index("# ---"):].replace("sum-array, version 1", "no-stalls, version 7")
+    block = SAVED[SAVED.index("# ---"):].replace("sum-array, version 2", "no-stalls, version 7")
     code, rows = graded(hand_in(tmp_path, loop=".text\nx: b x\n" + SAVED[SAVED.index("# ---"):], good=cycles + block))
     assert code == 0 and rows["loop/sum-array.s"]["tests passed"] == "0" and rows["loop/sum-array.s"]["message"]
     row = rows["good/sum-array.s"]
@@ -291,11 +292,11 @@ def test_grade_stops_as_the_page_does_and_shows_what_cycles_cost(tmp_path):
 
 
 @pytest.mark.parametrize("source, found", [
-    (SAVED, ("mips32", "sum-array", 1)),
-    (SAVED + "\n", ("mips32", "sum-array", 1)),
-    (SAVED.replace("# challenge", "# by: me\n# challenge"), ("mips32", "sum-array", 1)),    # a line that nobody knows yet
-    (SAVED + SAVED.replace("sum-array, version 1", "swap, version 2"), ("mips32", "swap", 2)),  # the last one counts
-    (SAVED + "addu $t0, $t0, $t0\n# challenge: mips32/swap, version 1\n", ("mips32", "sum-array", 1)),
+    (SAVED, ("mips32", "sum-array", 2)),
+    (SAVED + "\n", ("mips32", "sum-array", 2)),
+    (SAVED.replace("# challenge", "# by: me\n# challenge"), ("mips32", "sum-array", 2)),    # a line that nobody knows yet
+    (SAVED + SAVED.replace("sum-array, version 2", "swap, version 2"), ("mips32", "swap", 2)),  # the last one counts
+    (SAVED + "addu $t0, $t0, $t0\n# challenge: mips32/swap, version 1\n", ("mips32", "sum-array", 2)),
     (SAVED.replace("# challenge", "nop\n# challenge"), None),        # no part of the block any more
     (SAVED.replace("# challenge: ", "# about: "), None),
     ("# about the Opcodile result 1\n", None),

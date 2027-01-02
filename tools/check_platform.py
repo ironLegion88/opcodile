@@ -43,6 +43,7 @@ STATE = "a part of the state, which has the registers of MIPS32 (docs/spec/isa-m
 
 # What stays, by file and text, and why
 ALLOWED = {
+    ("backend/challenge.py", "syscall"): "a class of instructions",
     ("backend/timing_model.py", "read"): "an access of the cache model",
     ("backend/timing_model.py", "write"): "an access of the cache model",
     ("backend/timing_model.py", "seq"): "the number of an instruction in the pipeline, in what the timing model answers",

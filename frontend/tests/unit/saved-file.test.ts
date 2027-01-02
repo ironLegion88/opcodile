@@ -14,7 +14,7 @@ const last = (text: string) => text.trimEnd().split('\n').at(-1);
 
 describe('a program that is saved with its result', () => {
   it('is the file that the grading tool is tested with', () => {
-    expect(withResult(SOURCE, sum, [result('passed', 16), result('passed', 4)])).toBe(SAVED.replace('17 instructions', '16 instructions'));
+    expect(withResult(SOURCE, sum, [result('passed', 16), result('passed'), result('passed', 4)])).toBe(SAVED.replace('17 instructions', '16 instructions'));
   });
 
   it('keeps its lines where they are, also without a last line end', () => {
@@ -22,8 +22,8 @@ describe('a program that is saved with its result', () => {
   });
 
   it('says how many tests passed, and what the test of the goal cost', () => {
-    expect(last(withResult('', sum, [result('passed'), result('failed')]))).toBe('# checked: 1 of 2 tests passed; 17 instructions');
-    expect(last(withResult('', sum, [result('not-built')]))).toBe('# checked: 0 of 2 tests passed');
+    expect(last(withResult('', sum, [result('passed'), result('failed'), result('failed')]))).toBe('# checked: 1 of 3 tests passed; 17 instructions');
+    expect(last(withResult('', sum, [result('not-built')]))).toBe('# checked: 0 of 3 tests passed');
     expect(last(withResult('', timed, [result('passed', 1, 2), result('goal-missed', 3, 4444)]))).toBe('# checked: 1 of 2 tests passed; 4,444 cycles');
     expect(last(withResult('', timed, [result('failed', 1, 2)]))).toBe('# checked: 0 of 2 tests passed'); // the one of the goal was not run
   });

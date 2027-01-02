@@ -81,7 +81,7 @@ export default function PracticePage() {
         <header className="flex flex-col gap-3 max-w-[68ch]">
           <p className="m-0 text-[13.5px]"><Link href="/learn">← Learn</Link></p>
           <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.02em]">Practice</h1>
-          <p className="m-0 serif text-[18px] leading-[1.6] text-ink-2">Short tasks in {language.name}, the easiest first. You write the program, and Check runs it on the values of each test. If one fails, step through it and watch where it goes wrong.</p>
+          <p className="m-0 serif text-[18px] leading-[1.6] text-ink-2">Short tasks in {language.name}, the easiest first. Each test sets registers or memory, or types at the console, and Check compares what your program leaves behind. If a test fails, step through it and watch where it goes wrong.</p>
           <p className="m-0 text-[13.5px] text-ink-2">{done > 0 && `${done} of ${entries.length} solved. `}Your programs and what you have solved are kept in this browser only.</p>
         </header>
         <ol aria-label="Challenges" className={LIST}>

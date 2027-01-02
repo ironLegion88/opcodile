@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { challengeAddress, challengeInLink, challengeOf, isaOf } from '@/isa';
 import type { ChallengeTest } from '@/isa/challenge';
-import { costText, goalLines, machineText, messageParts, progressText, testLines, verdict } from '@/lib/challenge';
+import { costText, goalLines, machineText, messageParts, progressText, testLines, testsText, verdict } from '@/lib/challenge';
 import type { TestResult } from '@/lib/engine/types';
 import type { SimConfig } from '@/lib/types';
 
@@ -47,6 +47,20 @@ describe('what a test sets and compares', () => {
   });
 });
 
+describe('what the tests do with a program', () => {
+  const said = (routine: string | undefined, ...tests: Partial<ChallengeTest>[]) => testsText({ routine, test: tests.map(test) });
+
+  it('is said from what they set', () => {
+    expect(said(undefined, { registers: { '$t0': 5 } }, { output: 'x' })).toBe('Each test sets the values under “Given”, then runs your program from its start.');
+    expect(said(undefined, { data: { a: [1] } })).toBe('The test sets the values under “Given”, then runs your program from its start.');
+    expect(said(undefined, { input: ['5'] }, {})).toBe('Each test runs your program from its start and types the lines under “Typed”.');
+    expect(said(undefined, { labels: { n: 1 }, input: ['5'] })).toBe('The test sets the values under “Given”, then runs your program from its start and types the lines under “Typed”.');
+    expect(said(undefined, { output: 'x', input: [], registers: {} })).toBe('The test runs your program from its start.');
+    expect(said('sum', { args: [1, 2] }, { args: [3, 4] })).toBe('Each test calls `sum` with the values under “Given”.');
+    expect(said('main', { args: [], input: ['5'] })).toBe('The test calls `main` and types the lines under “Typed”.');
+  });
+});
+
 describe('goals and costs', () => {
   it('are of the test they name', () => {
     const goal = [{ name: 'short', test: 'a test', cycles: 1, instructions: 2000 }, { name: 'quick', test: 'another', stalls: 3 }];
@@ -85,6 +99,11 @@ describe('the sentence about a test', () => {
     expect(marked('Line 4 reads memory behind the end of `numbers`.', 4)).toBe('[Line 4|4] reads memory behind the end of <numbers>.');
     expect(marked('325 cycles, at most 250. Most were lost on line 9 (79) and line 6 (40).', 9)).toBe('325 cycles, at most 250. Most were lost on [line 9|9] (79) and [line 6|6] (40).');
     expect(marked('Still running after 20,000 instructions, going round lines 4 to 9.', 4)).toBe('Still running after 20,000 instructions, going round [lines 4 to 9|4].');
+  });
+
+  it('leads to no line of the output', () => {
+    expect(marked('Line 1 of the output is "-7", expected "12". Line 12 prints `$a0`, which was never set.', 12)).toBe('Line 1 of the output is "-7", expected "12". [Line 12|12] prints <$a0>, which was never set.');
+    expect(marked('Line 12 of the output is missing: it should be "b". The test puts a value in `$a0` before the program starts. Lines 3 and 5 replace it.', 3)).toBe('Line 12 of the output is missing: it should be "b". The test puts a value in <$a0> before the program starts. [Lines 3|3] and 5 replace it.');
   });
 
   it('leads to the line that it is about if it names none', () => {

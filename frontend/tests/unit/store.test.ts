@@ -2212,7 +2212,7 @@ describe('a challenge', () => {
     await app().check();
     app().setTest(1);
     app().remove();
-    expect(app().solved[PLAIN]).toEqual({ version: 1, costs: { instructions: 1, cycles: 5, stalls: 0 } });
+    expect(app().solved[PLAIN]).toEqual({ version: plain.spec.version, costs: { instructions: 1, cycles: 5, stalls: 0 } });
     app().openChallenge(PLAIN);
     expect(app()).toMatchObject({ source: plain.starter, own: false, checked: null, test: 0 });
     // Undo puts the draft where the challenge is open as it starts
@@ -2226,7 +2226,7 @@ describe('a challenge', () => {
   const OWN = 'mips32/week-3';
   const own = (patch: object = {}, name = 'week-3.toml') => {
     const { solution: _, ...spec } = plain.spec;
-    return new File([JSON.stringify({ ...spec, id: 'week-3', title: 'Week 3', topic: 'Course', starter: 'begin\n', ...patch })], name);
+    return new File([JSON.stringify({ ...spec, id: 'week-3', version: 1, title: 'Week 3', topic: 'Course', starter: 'begin\n', ...patch })], name);
   };
 
   it('opens from a file, is checked and solved, and is there when the page is opened again', async () => {
@@ -2241,7 +2241,7 @@ describe('a challenge', () => {
     await app().step();
     expect(engine.loadTest).toHaveBeenLastCalledWith(THREE, spec, 0);
     await app().check();
-    expect(engine.check).toHaveBeenLastCalledWith(THREE, spec, 1);
+    expect(engine.check).toHaveBeenLastCalledWith(THREE, spec, spec.test.length - 1);
     expect(app().solved[OWN]).toMatchObject({ version: 1, source: THREE });
 
     const again = await open({ session });
@@ -2321,7 +2321,7 @@ describe('a challenge', () => {
       expect(settingsFrom(app())).toBe('Week 3');
       if (where === 'elsewhere') app().show(mine); // also what is put aside
 
-      const next = own({ version: 2, title: 'Week 3, corrected', test: [...plain.spec.test, { name: 'a third', registers_after: { $s0: 1 } }] });
+      const next = own({ version: 2, title: 'Week 3, corrected', test: [...plain.spec.test, { name: 'one more', registers_after: { $s0: 1 } }] });
       if (where === 'here') await app().openFile(next);
       else {
         const key = SOLVED + OWN, stored = JSON.parse(storage.getItem(key)!), { starter, ...spec } = JSON.parse(await next.text());
@@ -2338,7 +2338,7 @@ describe('a challenge', () => {
       expect(config()).toEqual(DEFAULTS);
       if (where === 'here') expect(app().notice).toMatchObject({ kind: 'info', text: '“Week 3, corrected” has the same id as “Week 3”, “week-3”, and took its place.' });
       await app().step();
-      expect(engine.loadTest.mock.lastCall![1].test).toHaveLength(3);
+      expect(engine.loadTest.mock.lastCall![1].test).toHaveLength(plain.spec.test.length + 1);
     }
   });
 

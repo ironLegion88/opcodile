@@ -1,4 +1,4 @@
-# $a0: address of the first word    $a1: how many words
+# At the start $a0 holds the address of the first word, and $a1 how many words there are
 # Counts in $s0 how many of them are 0
 .text
     move  $s0, $zero

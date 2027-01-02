@@ -20,7 +20,7 @@ topic = "Basics"
 level = "Start here"
 teaches = "An instruction can use the same register twice."
 brief = '''
-`$a0` holds a number. Leave twice that number in `$s0`.
+When your program starts, `$a0` holds a number. Leave twice that number in `$s0`.
 '''
 hints = ["Which instruction adds two registers?"]
 
@@ -84,13 +84,13 @@ Each challenge is in exactly one set.
 |---|---|---|
 | `format` | required | `1` |
 | `id` | required | the name of the folder: lower-case words of letters and digits joined by `-`. It is in links and in saved work, so it never changes and is never used again |
-| `version` | required | the challenge's own version, from 1. Raise it when the task, a test or a goal changes |
+| `version` | required | the challenge's own version, from 1. Raise it when the task, a test or a goal changes, but not for a better wording of the same task |
 | `isa` | required | the instruction set, which is the name of the folder above |
 | `title` | required | |
 | `topic` | required | one of those of the examples: `Basics`, `Procedures & stack`, `Memory & cache`, `Pipeline`, `Floating point`, `Console I/O` |
 | `level` | required | `Start here`, `Core` or `Deeper` |
 | `teaches` | required | the one idea, in one sentence. Learners see it after solving |
-| `brief` | required | the task: paragraphs, lines that begin with `- `, and code in backquotes. Nothing else is markup |
+| `brief` | required | the task: paragraphs, lines that begin with `- `, and code in backquotes. Nothing else is markup. Say where the values are, and that they are there when the program starts |
 | `hints` | | a list of texts, from general to specific |
 | `guide` | | the id of a guide on the Learn page: `calls` (procedure calls and the stack), `stepping`, `console` or `figure` (the datapath figure) |
 | `routine` | | a label. Every test then calls it. Without it, every test runs the program from its start |
@@ -177,6 +177,17 @@ Every test needs at least one key of the second table.
 8. **A test ends** after `stop_after` instructions, or when it has printed more than 100,000 characters.
 9. **Random numbers and the time are the same each time.** Random numbers start from the seed 0. The clock says 0 at the first look, and one millisecond more at each later one.
 
+### What a failed test says
+
+What is wrong, where it is known on which line, and what was expected. Learners who are used to whole programs type the values of the first test into their own, because they do not know that a test puts them there before the program starts. So if a result is wrong, the check also says
+
+- that the program replaces a value that the test put in a register before anything has read it, and works with its own, and on which line. It says this too if the program uses memory beside a block;
+- that the program reads none of the registers that the test set;
+- that it reads fewer lines than the test types;
+- that it prints a register that nobody set, if the output is wrong. An exception says so as well if the instruction uses such a register.
+
+None of this helps if every test passes: a program with the values of the first test typed in fails only where another test has other values and another result.
+
 ## A goal
 
 `try` says what your solution costs; leave some room above that, for programs that solve the task in another way. A goal has a `name`, the name of a `test`, and one or more of `instructions`, `cycles` and `stalls`, each the most that the test may take. `cycles` and `stalls` need `[timing]`.
@@ -239,9 +250,9 @@ title = "Twice as much"
 topic = "Week 3"
 level = "Core"
 teaches = "An instruction can use the same register twice."
-brief = "`$a0` holds a number. Leave twice that number in `$s0`."
+brief = "When your program starts, `$a0` holds a number. Leave twice that number in `$s0`."
 starter = '''
-# $a0: a number
+# At the start $a0 holds a number
 # Leave twice that number in $s0
 .text
 
@@ -269,8 +280,8 @@ Learners open it with "Open a challenge file…" on the Practice page, or with "
 
 ```asm
 # --- Opcodile result 1
-# challenge: mips32/sum-array, version 1
-# checked: 2 of 2 tests passed; 17 instructions
+# challenge: mips32/sum-array, version 2
+# checked: 3 of 3 tests passed; 17 instructions
 ```
 
 The `#` is the comment sign of the instruction set. The last line that says `Opcodile result` and a number begins the block, and the comment lines right after it belong to it. A reader takes only `challenge:` from it, with the instruction set, the id and the version, and ignores lines that it does not know. When the page opens such a file, it takes these three lines away and leaves every other.

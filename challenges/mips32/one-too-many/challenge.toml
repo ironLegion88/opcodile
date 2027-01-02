@@ -7,7 +7,7 @@ topic = "Basics"
 level = "Core"
 teaches = "To find a wrong end of a loop, step to its last pass and compare the counter with the limit."
 brief = '''
-`$a0` holds the address of the first word of an array, and `$a1` how many words it has.
+When the program starts, `$a0` holds the address of the first word of an array, and `$a1` how many words it has.
 The program counts in `$s0` how many of them are 0. But it looks at one word too many.
 
 Check it, step through the test that fails, and repair it. One line is enough.

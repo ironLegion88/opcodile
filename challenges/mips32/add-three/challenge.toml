@@ -7,7 +7,9 @@ topic = "Basics"
 level = "Start here"
 teaches = "An instruction adds two registers, so a longer sum takes another instruction."
 brief = '''
-`$t0`, `$t1` and `$t2` each hold a number. Leave the sum of all three in `$t3`.
+When your program starts, `$t0`, `$t1` and `$t2` already hold a number each. Every test puts its own numbers there, so use what you find.
+
+Leave the sum of all three in `$t3`.
 '''
 hints = [
   "`addu $t3, $t0, $t1` adds two registers and puts the sum in a third.",

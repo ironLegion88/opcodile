@@ -1,4 +1,4 @@
-# $a0: address of a word    $a1: address of another word
+# At the start $a0 holds the address of a word, and $a1 that of another
 # Swap the two words in memory
 .text
 

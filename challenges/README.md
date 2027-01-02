@@ -29,8 +29,9 @@ You need a copy of this repository and Python 3.11 or later, and nothing else. R
 ## What makes a good one
 
 - **One idea.** If `teaches` needs two sentences, make two challenges.
-- **A brief that says everything that is checked**: where the values are, where the result goes, and what happens with an empty array or a negative number.
-- **A first test that is easy to follow by hand**, because the learner steps through it. The case that people forget comes second, as a `hidden` test.
+- **A brief that says everything that is checked**: where the values are when the program starts, where the result goes, and what happens with an empty array or a negative number. Learners who are used to whole programs do not expect that a test sets the registers.
+- **A first test that is easy to follow by hand**, because the learner steps through it. The case that people forget comes after it, as a `hidden` test.
+- **A test with other values and another result**, so that a program with the values of the first one typed in fails.
 - **Messages that help.** Read what `try` says about your wrong programs. If a sentence would not help you, change the test.
 
 ## Grade a class

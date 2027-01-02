@@ -7,7 +7,7 @@ topic = "Console I/O"
 level = "Core"
 teaches = "A program reads and prints by asking the system: the number of the service goes in `$v0`, and a number that it reads comes back there."
 brief = '''
-Read two whole numbers from the console and print their sum, and nothing else.
+Read two whole numbers from the console and print their sum. Print nothing else, not even a text that asks for the numbers.
 
 For 5 and 7 the program prints `12`.
 '''

@@ -13,7 +13,7 @@ import re
 from collections import deque
 
 from backend.isa import MODULES, module
-from backend.timing_model import ConfigError, default_config, merge_config
+from backend.timing_model import ConfigError, decoder, default_config, merge_config
 from backend.tracer import Clock
 
 FORMAT = 1
@@ -175,6 +175,8 @@ class Challenge:
         environment = self.isa.environment
         ending = [environment["syscall_number"], *(r for s in environment["syscalls"] if s["ends"] for r in s["reads"])]
         self.syscall_number = int(environment["syscall_number"].partition(".")[2])
+        # The general registers that each system call reads besides its number
+        self.services = {s["number"]: [int(r.partition(".")[2]) for r in s["reads"] if r.startswith("gpr.")] for s in environment["syscalls"]}
         # Registers that a program overwrites when it ends with a system call
         self.ending = {int(r.partition(".")[2]) for r in ending if r.startswith("gpr.")}
 
@@ -280,14 +282,25 @@ class Challenge:
 class _Run:
     """A test that is set up: where its blocks are and what memory and registers began with."""
 
-    def __init__(self, places, image, base, registers):
-        self.places, self.image, self.base, self.registers = places, image, base, registers
+    def __init__(self, places, image, base):
+        self.places, self.image, self.base = places, image, base
         self.wrote = {}         # register number -> line that wrote it last
         self.stored = {}        # address of a byte -> line that wrote it last
         self.lines = deque(maxlen=LOOP)
-        self.output, self.count = [], 0
+        self.output, self.count, self.typed = [], 0, 0      # typed: the lines of the test that the program has read
         self.waiting = []       # the addresses that calls return to, the latest last
         self.called = None      # the line of the call that wrote the link register last, or None if something else did
+        self.given = []         # the registers that the test set, in its order
+        self.unread = set()     # those of them that still have that value, and that nothing has read
+        self.replaced = {}      # those that were written before anything read them -> line that did
+        self.typed_in = set()   # those of them that still have the value that came then
+        self.used = set()       # those that an instruction worked with after that, and not only a system call
+        self.unset = None       # the line that printed a register nobody had set, and which one, in words
+
+    def begin(self, registers, given):
+        self.registers, self.now, self.given, self.unread = registers, dict(registers), given, set(given)
+        self.unknown = {r for r, value in registers.items() if value == wrong_value(r)}   # worked out with one nobody set
+
 
 
 class Program:
@@ -298,6 +311,7 @@ class Program:
         self.built = self.isa.assembler().assemble(source)
         self.labels = self.built["symbols"]
         self._words = [w["hex"] for w in self.built["machine_code"]]
+        self._decoder, self._first_gpr = decoder(self.isa), self.isa.registers["gpr"]["timing_base"]
         environment = self.isa.environment
         self._start = environment["start"]
         self._return = int(self.isa.assembler().assemble(challenge.calls["return"])["machine_code"][0]["hex"], 16)
@@ -322,7 +336,11 @@ class Program:
             run = self.load(n, machine)
             try:
                 self._execute(machine, test, run)
-                self._compare(machine, test, run)
+                try:
+                    self._compare(machine, test, run)
+                except _Failed as e:
+                    self._explain(e, test, run)
+                    raise
             finally:
                 stats = machine.timing.stats_view()
                 costs = {key: stats[key] for key in GOALS}
@@ -364,7 +382,7 @@ class Program:
         if places:
             begin = min(a for a, _ in places.values()) - base - GAP
             image += bytes(begin - own) + bytes([FILLER]) * (end + GAP - begin)
-        run = _Run(places, image, base, {})
+        run = _Run(places, image, base)
         for name, value in test.get("data", {}).items():
             self._fill(run, places[name][0], self._encode(value, places))
         for name, value in test.get("labels", {}).items():
@@ -376,11 +394,12 @@ class Program:
         spec = self.isa.registers["gpr"]
         registers = {r: wrong_value(r) for r in spec["names"] if r != spec["zero"] and r not in spec["pointers"].values()}
         registers[challenge.calls["link"]] = self.back
-        registers.update(zip(challenge.calls["arguments"], (self._number(x, places) for x in test.get("args", []))))
-        registers.update((challenge.numbers[name], self._number(x, places)) for name, x in test.get("registers", {}).items())
+        given = {**dict(zip(challenge.calls["arguments"], test.get("args", []))),
+                 **{challenge.numbers[name]: x for name, x in test.get("registers", {}).items()}}
+        registers.update((register, self._number(x, places)) for register, x in given.items())
         machine.seed, machine.clock = SEED, Clock(TIME)
         machine.load_program(self._words, image.hex(), entry_point=entry, registers=registers)
-        run.registers = self._registers(machine)
+        run.begin(self._registers(machine), list(given))
         run.waiting = [self.back] if challenge.routine else []
         return run
 
@@ -426,15 +445,15 @@ class Program:
 
     def _execute(self, machine, test, run):
         """Runs the program to its end, and raises _Failed if it does on the way what no program may."""
-        lines, typed, printed = test.get("input", []), 0, 0
+        lines, printed = test.get("input", []), 0
         while machine.state in ("loaded", "paused", "input_wait"):
             if machine.state == "input_wait":
                 line = self._line(machine.pc)
-                if typed == len(lines):
-                    raise _Failed(f"Line {line} asks for more input than the test types ({typed} {'line' if typed == 1 else 'lines'}).", line)
-                if not machine.provide_input(lines[typed]):
-                    raise _Failed(f"Line {line} does not take {lines[typed]!r}, which the test types. {machine.error_message or ''}".strip(), line)
-                typed += 1
+                if run.typed == len(lines):
+                    raise _Failed(f"Line {line} asks for more input than the test types ({run.typed} {'line' if run.typed == 1 else 'lines'}).", line)
+                if not machine.provide_input(lines[run.typed]):
+                    raise _Failed(f"Line {line} does not take {lines[run.typed]!r}, which the test types. {machine.error_message or ''}".strip(), line)
+                run.typed += 1
             else:
                 machine.retire_next()
             record = machine.retired
@@ -447,8 +466,7 @@ class Program:
             run.lines.append(line)
             if run.count > self.challenge.stop_after:
                 raise self._endless(run)
-            for register, _ in record.gpr:
-                run.wrote[register] = line
+            self._follow_values(record, line, run)
             self._follow_calls(record, line, run)
             self._watch(record, line, run)
             out = (record.env or {}).get("out")
@@ -458,6 +476,42 @@ class Program:
                 if printed > OUTPUT_LIMIT:
                     raise _Failed(f"It has printed more than {OUTPUT_LIMIT:,} characters, the last ones on line {line}.", line)
         self._ended(machine, run)
+
+    def _reads(self, record, run):
+        """The general registers that an instruction reads, and whether it is a system call: then they depend on its number."""
+        instruction = self._decoder.analyze(record.insn)
+        if instruction.kind == "syscall":
+            number = self.challenge.syscall_number
+            return [number, *self.challenge.services.get(run.now.get(number), [])], True
+        return [r for r in (register - self._first_gpr for register, _ in instruction.srcs) if r in self.challenge.names], False
+
+    def _unset(self, registers, run):
+        """Which of some registers has what a register held that nobody set, in words, or None."""
+        register = next((r for r in registers if r in run.unknown and run.now.get(r, 0) >> 20 == 0xBAD), None)
+        if register is None:
+            return None
+        return f"{self._name(register)}, which was {'worked out with a register that was ' if register in run.wrote else ''}never set"
+
+    def _follow_values(self, record, line, run):
+        """Finds the values of the test that are replaced before anything reads them, and the printing of a register that
+        nobody set. Keeps which line wrote a register last, and what is in it."""
+        reads, service = self._reads(record, run)
+        if service and not run.unset and (record.env or {}).get("out"):
+            what = self._unset(reads, run)
+            run.unset = what and (line, what)
+        run.unread.difference_update(reads)
+        if not service:
+            run.used |= run.typed_in.intersection(reads)
+        unknown = not run.unknown.isdisjoint(reads)
+        for register, value in record.gpr:
+            run.typed_in.discard(register)
+            if register in run.unread:
+                run.unread.remove(register)
+                if line:        # none in what Program.append adds
+                    run.replaced[register] = line
+                    run.typed_in.add(register)
+            (run.unknown.add if unknown else run.unknown.discard)(register)
+            run.wrote[register], run.now[register] = line, value
 
     def _follow_calls(self, record, line, run):
         """Finds a return that goes back behind an earlier call, because nothing kept the address that the call replaced."""
@@ -508,14 +562,21 @@ class Program:
                 return
         name, (first, length) = min(run.places.items(), key=lambda p: max(p[1][0] - address, address - (p[1][0] + p[1][1]), 0))
         where = "before the start" if address < first else "behind the end"
-        raise _Failed(f"Line {line} {'writes to' if write else 'reads'} memory {where} of `{name}`.", line)
+        raise _Failed(f"Line {line} {'writes to' if write else 'reads'} memory {where} of `{name}`.{self._replaced(run)}", line)
 
     def _exception(self, machine, record, line, run):
         if record.insn is None:         # no instruction there: what led to it is the last one that ran
             line = run.lines[-1] if run.lines else None
         cause = next((c["text"] for c in self.isa.environment["exception_causes"] if c["code"] == record.trap), "an exception")
-        message = (machine.error_message or cause).rstrip(".")
-        return _Failed(f"Line {line}: {message}." if line else f"{message}.", line)
+        message, unset = (machine.error_message or cause).rstrip("."), None
+        if record.insn is not None:
+            instruction = self._decoder.analyze(record.insn)
+            address = {register - self._first_gpr for register, port in instruction.srcs if port == "A"}
+            reads, _ = self._reads(record, run)
+            # What a store stores is no reason for an exception
+            unset = self._unset([r for r in reads if r in address] if instruction.is_store else reads, run)
+        uses = f" It uses {unset}." if unset else ""
+        return _Failed(f"Line {line}: {message}.{uses}" if line else f"{message}.", line)
 
     def _endless(self, run):
         lines = [x for x in run.lines if x]
@@ -540,6 +601,38 @@ class Program:
 
     # --- After it ---
 
+    def _puts(self, registers):
+        routine = self.challenge.routine
+        return (f"The test puts {'a value' if len(registers) == 1 else 'values'} in {_in_words(map(self._name, registers))} before "
+                f"{f'it calls `{routine}`' if routine else 'the program starts'}")
+
+    def _replaced(self, run):
+        """The sentences about values of the test that the program replaced before anything read them, and went on with its
+        own, or nothing. Who is used to whole programs types the values of the first test in."""
+        registers = [r for r in run.given if r in run.used]
+        if not registers:
+            return ""
+        lines, them = sorted({run.replaced[r] for r in registers}), "it" if len(registers) == 1 else "them"
+        some = f"{lines[0]} to {lines[-1]}" if 2 < len(lines) == lines[-1] - lines[0] + 1 else _in_words(lines)
+        where = f"Line {some} replaces" if len(lines) == 1 else f"Lines {some} replace"
+        return f" {self._puts(registers)}. {where} {them}, and nothing has read {them} by then."
+
+    def _explain(self, failed, test, run):
+        """Adds to a result that is wrong what the program did not do with the values of the test."""
+        differs, lines = failed.actual is not None, len(test.get("input", []))
+        if failed.expected is None:
+            return
+        if run.used:
+            failed.message += self._replaced(run)
+            failed.line = min(run.replaced[r] for r in run.used)
+        elif not differs or not (run.wrote or run.stored):
+            return                  # it has more to do first
+        elif run.given and len(run.unread) + len(run.replaced) == len(run.given):
+            failed.message += f" {self._puts(run.given)}, and the program {'never reads it' if len(run.given) == 1 else 'reads none of them'}."
+        if differs and run.typed < lines:
+            failed.message += (" The test types a line, and the program does not read it." if lines == 1 else
+                               f" The test types {lines} lines, and the program reads {run.typed or 'none'} of them.")
+
     def _compare(self, machine, test, run):
         challenge, now = self.challenge, self._registers(machine)
         expected = {challenge.numbers[name]: value for name, value in test.get("registers_after", {}).items()}
@@ -559,7 +652,7 @@ class Program:
         for name, value in test.get("labels_after", {}).items():
             self._compare_memory(machine, run, name, self.labels[name], b"", value, value)
         if "output" in test:
-            self._compare_output("".join(run.output), test["output"])
+            self._compare_output(run, test["output"])
 
     def _shown(self, number, like, run):
         """A word as the message has it: like the expected value, an address as a place in a block."""
@@ -580,7 +673,7 @@ class Program:
         line = run.wrote.get(register)
         if line is None and run.registers.get(register) == wrong_value(register):
             raise _Failed(f"{name} was never set, expected {expected}.", None, expected)
-        why = " It was worked out with a register that was never set." if have >> 20 == 0xBAD else ""
+        why = " It was worked out with a register that was never set." if register in run.unknown and have >> 20 == 0xBAD else ""
         raise _Failed(f"{name} is {actual}, expected {expected}.{why}", line, expected, actual)
 
     def _compare_memory(self, machine, run, name, address, before, value, first_value):
@@ -611,10 +704,10 @@ class Program:
         raise _Failed(f"The {'word' if words else 'byte'} at {place} is {actual}, expected {expected}.{rest}", line, expected, actual)
 
     @staticmethod
-    def _compare_output(have, want):
+    def _compare_output(run, want):
         def tidy(text):
             return "\n".join(line.rstrip() for line in text.split("\n")).rstrip("\n")
-        have, want = tidy(have), tidy(want)
+        have, want = tidy("".join(run.output)), tidy(want)
         if have == want:
             return
         if not have:
@@ -622,12 +715,13 @@ class Program:
         a, b = have.split("\n"), want.split("\n")
         n = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
         if n == len(a):
-            message = f'The output ends before line {n + 1}, which should be "{b[n]}".'
+            message = f'Line {n + 1} of the output is missing: it should be "{b[n]}".'
         elif n == len(b):
             message = f'The output has a line too many: "{a[n]}".'
         else:
             message = f'Line {n + 1} of the output is "{a[n]}", expected "{b[n]}".'
-        raise _Failed(message, None, want, have)
+        line, what = run.unset or (None, None)
+        raise _Failed(message + (f" Line {line} prints {what}." if line else ""), line, want, have)
 
     def _missed(self, goal, hot):
         message, line = f"{goal['have']:,} {goal['what']}, at most {goal['limit']:,}.", None
