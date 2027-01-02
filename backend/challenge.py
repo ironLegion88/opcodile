@@ -1,7 +1,7 @@
 # backend/challenge.py
 """Challenges: tasks whose solutions the simulator checks (docs/spec/challenge-v1.md).
 
-    challenge = Challenge(data)             # data as in a challenge.toml; raises ChallengeError if it breaks a rule
+    challenge = Challenge(parse(text))      # the text of a challenge.toml; raises ChallengeError if it breaks a rule
     program = Program(challenge, source)
     for n in range(len(challenge.tests)):
         result = program.check(n)           # a dict: status, message, line, expected, actual, costs, goals
@@ -33,7 +33,7 @@ _BLOCK = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 _ADDRESS = re.compile(rf"@({_BLOCK.pattern})(?:\+([0-9]+))?")
 
 REQUIRED = {"format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test"}
-OPTIONAL = {"hints", "guide", "routine", "stop_after", "timing", "goal", "solution"}
+OPTIONAL = {"hints", "guide", "routine", "stop_after", "timing", "goal", "solution", "starter"}
 TEST_KEYS = {"name", "hidden", "data", "labels", "registers", "args", "input",
              "returns", "registers_after", "data_after", "labels_after", "output"}
 RESULTS = ("returns", "registers_after", "data_after", "labels_after", "output")
@@ -97,6 +97,22 @@ def _whole(where, value, low, high):
     _require(_is_int(value) and low <= value <= high, where, f"must be a whole number from {low} to {high}")
 
 
+def parse(text):
+    """What the text of a TOML file says. Raises ChallengeError if it is no TOML."""
+    try:
+        import tomllib
+    except ImportError:             # only the development server runs with an older Python
+        raise ChallengeError("reading a challenge needs Python 3.11 or later") from None
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        at = re.search(r"at line ([0-9]+)", str(e))
+        line = text.split("\n")[int(at[1]) - 1] if at else ""
+        broken = "inline table" in str(e).lower() or line.count("{") > line.count("}")
+        hint = " A table in { } has to stand on one line: write data.numbers = [...] instead." if broken else ""
+        raise ChallengeError(f"{e}.{hint}") from None
+
+
 class Challenge:
     """A checked challenge.toml, as a dict or as the page sends it."""
 
@@ -113,7 +129,7 @@ class Challenge:
             _require(paragraph.count("`") % 2 == 0, "brief", "a paragraph has a backquote without its partner")
         if "hints" in data:
             _texts("hints", data["hints"])
-        for key in ("guide", "routine"):
+        for key in ("guide", "routine", "starter"):
             if key in data:
                 _text(key, data[key])
         _whole("stop_after", data.get("stop_after", STOP_AFTER), 1, STOP_AFTER)

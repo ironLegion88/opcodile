@@ -3,7 +3,8 @@
 
     python tools/challenges.py gen              rewrite the generated files
     python tools/challenges.py check            every rule of docs/spec/challenge-v1.md; exit 1 if one is broken
-    python tools/challenges.py try ID FILE      what the page would say about a program, test by test
+    python tools/challenges.py try ID FILE      what the page would say about a program, test by test; ID can be the
+                                                challenge.toml of a challenge of your own
     python tools/challenges.py grade FOLDER     check every program in a folder, as handed in by a class
 
 For each instruction set gen writes frontend/src/isa/<isa>/challenges.generated.ts, with what each solution costs.
@@ -24,7 +25,6 @@ import json
 import logging
 import re
 import sys
-import tomllib
 import unicodedata
 from pathlib import Path
 
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.challenge import GOALS, ID, STOP_AFTER, Challenge, ChallengeError, Program  # noqa: E402
+from backend.challenge import GOALS, ID, STOP_AFTER, Challenge, ChallengeError, Program, parse  # noqa: E402
 
 logging.disable(logging.ERROR)      # the simulator logs the mistakes that wrong programs are there to make
 CHALLENGES = ROOT / "challenges"
@@ -58,11 +58,7 @@ def text(path):
 
 
 def load_toml(path):
-    try:
-        return tomllib.loads(text(path))
-    except tomllib.TOMLDecodeError as e:
-        hint = " A table in { } has to stand on one line: write data.numbers = [...] instead." if "inline table" in str(e).lower() else ""
-        raise ChallengeError(f"{e}.{hint}") from None
+    return parse(text(path))
 
 
 def program_text(path):
@@ -87,6 +83,8 @@ class Entry:
         for key, known in KNOWN.items():
             if self.challenge.data[key] not in known:
                 raise ChallengeError(f"{key}: must be one of {', '.join(known)}")
+        if "starter" in self.challenge.data:
+            raise ChallengeError("starter: here it is the file starter.s")
         if not self.challenge.solutions:
             raise ChallengeError("the challenge: solution must be there")
         files = ["starter.s", *(s["file"] for s in self.challenge.solutions)]
@@ -256,18 +254,18 @@ def cmd_check(args):
 
 
 def cmd_try(args):
-    isa, _, name = args.id.rpartition("/")
     try:
-        entry = Entry(CHALLENGES / (isa or "mips32") / name)
-        results = entry.results(program_text(Path(args.file)))
-    except (ChallengeError, OSError) as e:
+        challenge = named_challenge(args.id)
+        program = Program(challenge, program_text(Path(args.file)))
+    except (NotGraded, ChallengeError, OSError) as e:
         print(e, file=sys.stderr)
         return 2
-    for test, result in zip(entry.challenge.tests, results):
+    results = [program.check(n) for n in range(len(challenge.tests))]
+    for test, result in zip(challenge.tests, results):
         passed, costs = result["status"] == "passed", result["costs"]
         print(f"{'passed' if passed else 'FAILED'}  {test['name']}" + ("" if passed else f": {result['message']}"))
         if costs:
-            print("        " + ", ".join(f"{costs[what]:,} {what if costs[what] != 1 else what[:-1]}" for what in (GOALS if entry.challenge.timing else ("instructions",))))
+            print("        " + ", ".join(f"{costs[what]:,} {what if costs[what] != 1 else what[:-1]}" for what in (GOALS if challenge.timing else ("instructions",))))
     return 0 if all(r["status"] == "passed" for r in results) else 1
 
 
@@ -306,6 +304,14 @@ def known_challenge(isa, name):
     if not (folder / "challenge.toml").is_file():
         raise NotGraded(f"there is no challenge {isa}/{name} here")
     return Entry(folder).challenge
+
+
+def named_challenge(name):
+    """The challenge that somebody names on the command line: by its id, or by the challenge.toml of one of their own."""
+    if name.lower().endswith(".toml"):
+        return Challenge(load_toml(Path(name)))
+    isa, _, name = name.rpartition("/")
+    return known_challenge(isa or "mips32", name)
 
 
 def grade(path, given, known):
@@ -362,12 +368,7 @@ def cmd_grade(args):
             raise NotGraded(f"{table} has the name of a program, so nothing is written: give another name, like results.csv")
         if table and table.is_file() and table.stat().st_size and not table.read_bytes().removeprefix(codecs.BOM_UTF8).startswith(b"file,challenge,"):
             raise NotGraded(f"{table} is there already and is no table of results, so nothing is written: give another name")
-        given = None
-        if args.challenge and args.challenge.lower().endswith(".toml"):
-            given = Challenge(load_toml(Path(args.challenge)))
-        elif args.challenge:
-            isa, _, name = args.challenge.rpartition("/")
-            given = known_challenge(isa or "mips32", name)
+        given = named_challenge(args.challenge) if args.challenge else None
         # The mark tells Excel that it is UTF-8. An earlier table stays until there is a new one
         out = table.open("a", encoding="utf-8-sig", newline="") if table else None
     except (NotGraded, ChallengeError, OSError) as e:

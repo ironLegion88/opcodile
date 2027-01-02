@@ -43,6 +43,16 @@ python tools/challenges.py grade FOLDER --csv results.csv
 
 It runs every program again and ignores what a file says about its own result. The table has a line for each file: the challenge, whether it is solved, how many tests pass, what it costs, and the first mistake. It does not show who wrote a program, or with whose help.
 
+### With a challenge of your own
+
+The challenges of the site are for practice: their solutions are in this repository, and the site shows them to everybody who has solved one. For work that counts, write a challenge in [a file of your own](../docs/spec/challenge-v1.md#a-file-of-your-own) and give learners that file. They open it on the Practice page. Then grade with it:
+
+```
+python tools/challenges.py grade FOLDER --challenge my-challenge.toml --csv results.csv
+```
+
+Learners can read every test in the file that you give them. If some tests should stay unknown, grade with another file that has the same `id` and more tests.
+
 ## Send it
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) says how. Challenges are published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), so send only your own.

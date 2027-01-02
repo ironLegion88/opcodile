@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.challenge import STOP_AFTER, Challenge, ChallengeError, Program
+from backend.challenge import STOP_AFTER, Challenge, ChallengeError, Program, parse
 from backend.isa import module
 
 ISA = module("mips32")
@@ -388,6 +388,21 @@ def test_bad_challenges(key, value, message):
     assert message in broken(lambda data: data.update({key: value}))
 
 
+def test_the_start_of_a_challenge_in_one_file():
+    assert task({"output": ""}, starter=".text\n").data["starter"] == ".text\n"
+    assert broken(lambda data: data.update(starter=" ")) == "starter: must be a text that is not empty"
+
+
+def test_the_text_of_a_file():
+    pytest.importorskip("tomllib")
+    assert parse('a = 1\r\n[[b]]\nc = "é"') == {"a": 1, "b": [{"c": "é"}]}
+    with pytest.raises(ChallengeError, match="line 2"):
+        parse("a = 1\nb = \nc = 2")
+    for table in ("{ numbers = [1],\n  more = 2 }", "{\n  numbers = [1] }", "{ numbers = [1]\n}"):
+        with pytest.raises(ChallengeError, match=r"write data.numbers = \[...\] instead"):
+            parse(f"a = 1\r\ndata = {table}")
+
+
 def test_keys_that_must_be_there():
     for key in ("format", "id", "version", "isa", "title", "topic", "level", "teaches", "brief", "test"):
         assert broken(lambda data: data.pop(key)) == f"the challenge: {key} must be there"
@@ -450,7 +465,9 @@ def test_the_examples_in_the_specification():
     """Each challenge in it is read, and passes with the program that follows it."""
     tomllib = pytest.importorskip("tomllib")
     blocks = re.findall(r"^```(toml|asm)\n(.*?)^```$", SPEC.read_text(encoding="utf-8"), re.S | re.M)
-    examples = [(Challenge(tomllib.loads(a[1])), b[1]) for a, b in zip(blocks, blocks[1:]) if a[0] == "toml" and b[0] == "asm"]
+    examples = [(Challenge(tomllib.loads(a[1])), b[1]) for a, b in zip(blocks, blocks[1:]) if a[0] == "toml" and b[0] == "asm" and "starter" not in a[1]]
+    own, = [Challenge(tomllib.loads(source)) for kind, source in blocks if kind == "toml" and "starter" in source]
+    assert said(own, own.data["starter"] + "addu $s0, $a0, $a0")[0] == "passed" and said(own, own.data["starter"])[0] == "failed"
     assert len(examples) == 2
     for challenge, source in examples:
         program = Program(challenge, source)

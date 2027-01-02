@@ -68,6 +68,7 @@ def test_a_right_challenge(folder):
     ("challenge.toml", 'level = "Core"', "level = Core", "mips32/double: Invalid value"),
     ("challenge.toml", 'level = "Core"', 'level = "Easy"', "mips32/double: level: must be one of Start here, Core, Deeper"),
     ("challenge.toml", '"Basics"', '"Caches"', "mips32/double: topic: must be one of Basics, Procedures & stack,"),
+    ("challenge.toml", "version = 1", 'version = 1\nstarter = ".text"', "mips32/double: starter: here it is the file starter.s"),
     ("challenge.toml", "42", "43", "mips32/double: solution.s does not pass 'a number': `$s0` is 42, expected 43."),
     ("challenge.toml", "version = 1", "version = 1\nstop_after = 3", "solution.s takes"),
     ("challenge.toml", "solution.s", "best.s", "the file best.s is missing"),
@@ -141,6 +142,18 @@ def test_try(capsys, tmp_path):
     assert challenges.main(["try", "by-rows", str(solution)]) == 0
     assert "666 instructions, 1,445 cycles, 8 stalls" in capsys.readouterr().out
     assert challenges.main(["try", "mips32/none", str(program)]) == 2
+
+
+def test_try_with_a_challenge_of_ones_own(capsys, folder):
+    for name in ("starter.s", "solution.s"):
+        (folder / name).unlink()
+    own = folder / "challenge.toml"
+    own.write_text(GOOD[:GOOD.index("[[solution]]")].replace("Basics", "Week 3").replace("version = 1", 'version = 1\nstarter = ".text"'), encoding="utf-8")
+    assert challenges.main(["try", str(own), str(folder / "wrong-once.s")]) == 1
+    assert capsys.readouterr().out.startswith("FAILED  a number: `$s0` is 21, expected 42.")
+    own.write_text("id = \nversion = 1", encoding="utf-8")
+    assert challenges.main(["try", str(own), str(folder / "wrong-once.s")]) == 2 and "line 1" in capsys.readouterr().err
+    assert challenges.main(["try", str(folder / "none.toml"), str(folder / "wrong-once.s")]) == 2
 
 
 def test_it_writes_where_the_pages_read():
