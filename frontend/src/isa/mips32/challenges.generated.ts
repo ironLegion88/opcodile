@@ -72,7 +72,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     spec: {
       "format": 1,
       "id": "sum-array",
-      "version": 1,
+      "version": 2,
       "isa": "mips32",
       "title": "Sum an array",
       "topic": "Basics",
@@ -80,7 +80,7 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
       "teaches": "An array is words at addresses 4 bytes apart: a loop moves an address along it.",
       "brief": "`$a0` holds the address of the first word of an array, and `$a1` how many words it has.\nLeave their sum in `$s0`.\n\nAn array can be empty: then the sum is 0.\n",
       "hints": ["What changes each time round the loop, and what stays the same?", "The next word is 4 bytes after this one. Which register can move along?", "Before the first load, find out whether there is a word to load at all."],
-      "test": [{"name": "three numbers", "data": {"numbers": [3, -4, 5]}, "registers": {"$a0": "@numbers", "$a1": 3}, "registers_after": {"$s0": 4}}, {"name": "an empty array", "hidden": true, "data": {"numbers": [99]}, "registers": {"$a0": "@numbers", "$a1": 0}, "registers_after": {"$s0": 0}}],
+      "test": [{"name": "three numbers", "data": {"numbers": [3, -4, 5]}, "registers": {"$a0": "@numbers", "$a1": 3}, "registers_after": {"$s0": 4}}, {"name": "five numbers", "data": {"numbers": [10, -2, 30, 4, 7]}, "registers": {"$a0": "@numbers", "$a1": 5}, "registers_after": {"$s0": 49}}, {"name": "an empty array", "hidden": true, "data": {"numbers": [99]}, "registers": {"$a0": "@numbers", "$a1": 0}, "registers_after": {"$s0": 0}}],
       "solution": [{"file": "solution.s", "name": "A pointer and a counter"}],
     },
     timing: null,

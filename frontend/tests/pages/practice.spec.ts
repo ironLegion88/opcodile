@@ -33,16 +33,16 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await expect(programs(page).locator('option:checked')).toHaveText('sum-array.s');
 
   const check = section(page).getByRole('button', { name: 'Check' }), tests = section(page).getByRole('list', { name: 'Tests' }).getByRole('listitem');
-  await expect(tests).toHaveText([/^Not run.*three numbers/, /^Not run.*an empty array/]);
+  await expect(tests).toHaveText([/^Not run.*three numbers/, /^Not run.*five numbers/, /^Not run.*an empty array/]);
   await expect(tests.first()).toContainText('numbers: 3, -4, 5');
   await expect(section(page).getByRole('button', { name: 'Show a hint' })).toHaveCount(0);
 
   await replace(page, WRONG);
   await check.focus();
   await page.keyboard.press('Enter');
-  await expect(section(page).getByRole('status')).toHaveText('1 of 2 tests passed. “an empty array” failed.');
+  await expect(section(page).getByRole('status')).toHaveText('2 of 3 tests passed. “an empty array” failed.');
   await expect(check).toBeFocused();
-  await expect(tests).toHaveText([/^Passed.*three numbers/, /^Failed.*an empty array/]);
+  await expect(tests).toHaveText([/^Passed.*three numbers/, /^Passed.*five numbers/, /^Failed.*an empty array/]);
   await expect(tests.first()).not.toContainText('numbers: 3, -4, 5'); // only the first one that failed is open
   await expect(tests.last()).toContainText('$s0 is 99, expected 0.');
   await expect(tests.last()).toContainText('numbers: 99');
@@ -73,7 +73,7 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await expect(section(page).getByText('You have changed the program since this check.')).toBeVisible();
   await expect(solutions).toHaveCount(0);
   await check.click();
-  await expect(section(page).getByRole('status')).toHaveText('All 2 tests passed.');
+  await expect(section(page).getByRole('status')).toHaveText('All 3 tests passed.');
   await expect(section(page)).toContainText('An array is words at addresses 4 bytes apart');
   await expect(section(page).getByText('Solved', { exact: true })).toBeVisible();
   await expect(solutions.getByRole('listitem')).toHaveText([/^Yours20 instructions$/, /\d+ instructions$/]);
@@ -99,11 +99,11 @@ for (const [screen, width, height] of [['a laptop', 1440, 900], ['a phone', 390,
     const says = section(page).getByRole('status'), check = section(page).getByRole('button', { name: 'Check' });
     await replace(page, RIGHT);
     await check.click();
-    await expect(says).toHaveText('All 2 tests passed.');
+    await expect(says).toHaveText('All 3 tests passed.');
     if (screen === 'a laptop') await expect(section(page).getByRole('listitem').filter({ hasText: /^Yours/ })).toBeInViewport({ ratio: 1 });
     await replace(page, WRONG); // it is marked as solved, and now it fails
     await check.click();
-    await expect(says).toHaveText('1 of 2 tests passed. “an empty array” failed.');
+    await expect(says).toHaveText('2 of 3 tests passed. “an empty array” failed.');
     // Where the section scrolls by itself, the test and the way to a hint come into view; elsewhere the sentence says it
     if (screen === 'a laptop') {
       await expect(section(page).getByText('$s0 is 99, expected 0.')).toBeInViewport({ ratio: 1 });
@@ -121,11 +121,11 @@ test('a result is saved as a file, which opens with its challenge', async ({ pag
   await expect(save).toHaveCount(0);
   await replace(page, WRONG);
   await section(page).getByRole('button', { name: 'Check' }).click();
-  await expect(section(page).getByRole('status')).toContainText('1 of 2 tests passed.');
+  await expect(section(page).getByRole('status')).toContainText('2 of 3 tests passed.');
   const [file] = await Promise.all([page.waitForEvent('download'), save.click()]);
   expect(file.suggestedFilename()).toBe('sum-array.s');
   const saved = readFileSync(await file.path(), 'utf8');
-  expect(saved).toMatch(/\n# --- Opcodile result 1\n# challenge: mips32\/sum-array, version 1\n# checked: 1 of 2 tests passed; \d+ instructions\n$/);
+  expect(saved).toMatch(/\n# --- Opcodile result 1\n# challenge: mips32\/sum-array, version 2\n# checked: 2 of 3 tests passed; \d+ instructions\n$/);
   await replace(page, RIGHT);
   await expect(save).toHaveCount(0); // the results are about another program now
 

@@ -9,5 +9,5 @@ next:
     bgtz  $a1, next
 done:
 # --- Opcodile result 1
-# challenge: mips32/sum-array, version 1
-# checked: 2 of 2 tests passed; 17 instructions
+# challenge: mips32/sum-array, version 2
+# checked: 3 of 3 tests passed; 17 instructions

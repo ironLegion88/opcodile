@@ -269,8 +269,8 @@ Learners open it with "Open a challenge file…" on the Practice page, or with "
 
 ```asm
 # --- Opcodile result 1
-# challenge: mips32/sum-array, version 1
-# checked: 2 of 2 tests passed; 17 instructions
+# challenge: mips32/sum-array, version 2
+# checked: 3 of 3 tests passed; 17 instructions
 ```
 
 The `#` is the comment sign of the instruction set. The last line that says `Opcodile result` and a number begins the block, and the comment lines right after it belong to it. A reader takes only `challenge:` from it, with the instruction set, the id and the version, and ignores lines that it does not know. When the page opens such a file, it takes these three lines away and leaves every other.
