@@ -52,11 +52,13 @@ It's a web app built for people learning computer architecture on their own. The
 
 - **Convert:** assemble or disassemble, view words in hex, binary or decimal, read any word bit by bit, and export `.s`, `.hex` or `.bin`
 - **Learn:** eight example programs (procedures and the stack, console I/O, memory and caches, pipeline hazards, floating point), each opening in the editor with breakpoints where the interesting thing happens, plus short guides, a searchable instruction reference, a syscall table and answers to common questions
-- **Practice:** nine short tasks to solve in the editor, from adding three numbers to a loop that wastes no cycles. The simulator runs your program on the values of each test and says what it expected; you can step through the test that failed, ask for a hint, and see which ones you have solved. A link such as `/?challenge=sum-array` opens one. "Save result" makes a file to hand in, and `python tools/challenges.py grade FOLDER` checks the files of a whole class
+- **Practice:** ten short tasks to solve in the editor, from adding three numbers to walking a matrix without missing the cache each time. The simulator runs your program on the values of each test and says what it expected; you can step through the test that failed, ask for a hint, and see which ones you have solved. A link such as `/?challenge=sum-array` opens one. "Save result" makes a file to hand in, and `python tools/challenges.py grade FOLDER` checks the files of a whole class
 - Several programs at once, as tabs over the editor, kept in your browser with their breakpoints until you delete them; changing an example makes a program of your own
 - Light and dark themes, a layout that reflows for phones, and shareable deep links such as `/?example=factorial&step=22&input=5&tab=stack`
 
 <img alt="The Convert view: assembly on the left, machine code with pseudo-instruction markers on the right, and the selected word broken into opcode, rs, rt and immediate fields" src="docs/images/convert.png">
+
+<img alt="A challenge on the Code page: the task is to sum an array, the test with three numbers has passed, the one with an empty array has failed because $s0 is 99 instead of 0, and the program is stepping through that test" src="docs/images/practice.png">
 
 ## What the simulator supports
 
@@ -230,7 +232,6 @@ An instruction set is a module, and MIPS32 is the only one so far. [`docs/spec/i
 
 Ideas being explored, roughly in order:
 
-- A public copy, to use without installing anything
 - Map lines of C to the MIPS they compile to
 - More pipeline, hazard and cache policies to compare side by side
 - More challenges, and ways to compare your program with a solution

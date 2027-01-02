@@ -105,7 +105,7 @@ describe('the machine of a challenge', () => {
     const { timing } = challengeOf('mips32/no-stalls')!;
     expect(machineText(timing!)).toBe('forwarding on, branch predictor always not taken, branches resolved in ID');
     const slow: SimConfig = { ...timing!, forwarding: false, ex_cycles: { multiply: 4, divide: 1 }, l1d: { ...timing!.l1d, miss_penalty: 10 }, l1i: { ...timing!.l1i, miss_penalty: 1 } };
-    expect(machineText(slow)).toBe('forwarding off, branch predictor always not taken, branches resolved in ID, integer multiply in 4 cycles, 10 cycles for each miss in the data cache, 1 cycle for each miss in the instruction cache');
+    expect(machineText(slow)).toBe('forwarding off, branch predictor always not taken, branches resolved in ID, integer multiply in 4 cycles, 10 cycles for each miss in the data cache of 4,096 bytes, 1 cycle for each miss in the instruction cache of 4,096 bytes');
   });
 });
 
