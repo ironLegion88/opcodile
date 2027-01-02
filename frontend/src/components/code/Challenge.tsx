@@ -76,7 +76,7 @@ function Test({ entry: { spec, timing }, at, result, open, toggle }: TestProps) 
               <Values label="Given" lines={given} />
               <Values label="Typed" lines={typed} />
               <Values label="Expected" lines={expected} />
-              {printed !== null && <Values label="Printed" lines={printed.replace(/\n$/, '').split('\n')} />}
+              {printed !== null && <Values label="Expected output" lines={printed.replace(/\n$/, '').split('\n')} />}
               <Values label="Goal" lines={goalLines(spec, test)} />
             </dl>
           )}
