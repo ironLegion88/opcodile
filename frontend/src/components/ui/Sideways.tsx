@@ -13,6 +13,8 @@ interface Props {
   now?: unknown;
   /** Put that part in the middle even if it is in view already. */
   centre?: boolean;
+  /** Whether it scrolls can change at each step, so the line that says so always has its room. */
+  steady?: boolean;
   children: React.ReactNode;
 }
 
@@ -20,7 +22,7 @@ interface Props {
 const FADE = 0.1;
 
 /** A figure or table that may be wider than its column: it scrolls sideways, with the arrow keys too, and fades at an edge where it goes on. */
-export default function Sideways({ label, rest, part, now, centre = false, children }: Props) {
+export default function Sideways({ label, rest, part, now, centre = false, steady = false, children }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const measure = useCallback(() => {
@@ -60,8 +62,8 @@ export default function Sideways({ label, rest, part, now, centre = false, child
           {children}
         </div>
       </div>
-      {wide && (
-        <p className="m-0 flex items-center gap-1.5 text-[12.5px] text-ink-3"><MoveHorizontal size={14} aria-hidden="true" />Scroll sideways for the rest of {rest}.</p>
+      {(wide || steady) && (
+        <p className={`m-0 ${wide ? '' : 'invisible'} flex items-center gap-1.5 text-[12.5px] text-ink-3`}><MoveHorizontal size={14} aria-hidden="true" />Scroll sideways for the rest of {rest}.</p>
       )}
     </div>
   );

@@ -54,7 +54,7 @@ export default function DatapathPage() {
           </div>
           <aside aria-label="Control signals" className="flex flex-col gap-3 xl:pt-1">
             <h3 className="m-0 text-[15px] font-bold">Control signals</h3>
-            <p className="m-0 text-[13px] text-ink-2">Set by the Control unit from the opcode{decoded ? <> of <span className="mono">{decoded.mnemonic}</span></> : ''}.</p>
+            <p className="m-0 text-[13px] text-ink-2 xl:min-h-[2lh]">Set by the Control unit from the opcode{decoded ? <> of <span className="mono">{decoded.mnemonic}</span></> : ''}.</p>
             <table className="w-full border-collapse border-y border-rule">
               <tbody>
                 {isa.figure.signals.map((s) => {
@@ -63,16 +63,16 @@ export default function DatapathPage() {
                   return (
                     <tr key={s.name} className="border-b border-rule last:border-b-0 align-top">
                       <td className="py-1.5 pr-2 mono text-[13px] font-semibold">{s.name}</td>
-                      <td className={`py-1.5 pr-2 mono text-[13px] text-right ${hot ? 'text-control font-bold' : 'text-ink-3'}`}>{v}</td>
+                      <td className={`py-1.5 pr-2 w-7 mono text-[13px] text-right ${hot ? 'text-control font-bold' : 'text-ink-3'}`}>{v}</td>
                       <td className="py-1.5 text-[12px] text-ink-3 leading-snug">{s.does}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-            {act?.taken !== null && act?.taken !== undefined && (
-              <p className="m-0 text-[13px]"><span className="font-semibold">Branch {act.taken ? 'taken' : 'not taken'}</span>: next PC <span className="mono">{act.values.next}</span>.</p>
-            )}
+            <p className="m-0 text-[13px] min-h-[1lh]">
+              {act && act.taken !== null && <><span className="font-semibold">Branch {act.taken ? 'taken' : 'not taken'}</span>: next PC <span className="mono">{act.values.next}</span>.</>}
+            </p>
           </aside>
         </section>
 
@@ -90,10 +90,10 @@ export default function DatapathPage() {
           ) : (
             <>
               <div className="flex flex-col gap-1.5"><CycleLine view={view} /><Stages p={p} /></div>
-              <PipelineDiagram p={p} figureNo={2} />
-              <CycleScrubber view={view} />
-              {(p.hazard?.kind || p.forwarding.length > 0) && (
-                <div className="flex flex-col gap-1.5 text-[14px]">
+              <PipelineDiagram p={p} figureNo={2}>
+                <CycleScrubber view={view} />
+                {/* One hazard and both inputs of the ALU, whether there is anything to say or not */}
+                <div className="flex flex-col gap-1.5 text-[14px] min-h-[9lh] sm:min-h-[calc(5lh+12px)] lg:min-h-[calc(3lh+12px)]">
                   {p.hazard?.kind && (
                     <p className="m-0"><span className="font-semibold text-correction">{HAZARDS[p.hazard.kind]}</span>
                       {p.hazard.text ? `: ${p.hazard.text}` : p.hazard.reg !== null ? ` on ${registerName(isa, p.hazard.reg)}` : ''}</p>
@@ -102,7 +102,7 @@ export default function DatapathPage() {
                     <p key={i} className="m-0"><span className="font-semibold text-control">Forwarding</span>: {registerName(isa, f.reg)} goes from the {f.from} latch straight to ALU input {f.to}, so nothing waits for write-back.</p>
                   ))}
                 </div>
-              )}
+              </PipelineDiagram>
             </>
           )}
         </section>
