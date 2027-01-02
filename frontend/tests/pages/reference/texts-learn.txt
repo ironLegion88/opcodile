@@ -6,6 +6,8 @@ Differences from MARS
 Questions
 Learn MIPS by watching it run
 Every example opens in Code with breakpoints set where the interesting thing happens. Step through it, rewind when you lose the thread, and check the guides when something surprises you.
+Practice
+9 short tasks to solve in the editor. The simulator checks your program and shows what each test expected.
 Examples
 All
 Procedures & stack

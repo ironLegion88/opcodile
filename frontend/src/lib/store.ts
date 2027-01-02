@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { isProgramKey, openDocuments, visible, type Doc, type DocId, type Documents, type Kept, type Removed, type Solved } from './documents';
 import { createEngine, EngineError, type EngineStatus, type TestResult } from './engine';
-import { challengeOf, isaOf } from '@/isa';
+import { challengeInLink, challengeOf, isaOf } from '@/isa';
 import { STOP_AFTER } from '@/isa/challenge';
 import type { AsmProblem, AssembleResult, ConfigPatch, SimConfig, SimState } from './types';
 
@@ -22,10 +22,17 @@ export const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
  * A program in the list of all. `changed` is when it was last changed, or 0 for an example or an empty program as it came.
  * `label` is its name, with what tells it apart if it is such a one and a program of the learner's has the same name.
  */
-export interface Listed { id: DocId; name: string; label: string; unsaved: boolean; changed: number }
+export interface Listed {
+  id: DocId; name: string; label: string; unsaved: boolean; changed: number;
+  /** The challenge that it is for, by the name that `challengeOf` takes. */
+  challenge: string | null;
+}
 
 /** A deleted program: whether it was in the editor, and the one that was deleted before it and can be brought back after it. */
-export interface Deleted extends Removed { front: boolean; before: Deleted | null }
+export interface Deleted extends Removed { front: boolean; before: Deleted | null; startedAgain?: boolean }
+
+/** What became of a program that undoDelete() can bring back. */
+export const deletedText = ({ doc, startedAgain }: Deleted) => (startedAgain ? `${doc.name} is back at its start.` : `${doc.name} was deleted.`);
 
 /** What the tests of a challenge say about a program. */
 export interface Checked {
@@ -51,10 +58,14 @@ interface Work {
   /** The number of the test, from 0, that a run of a challenge starts from. */
   test: number;
   checked: Checked | null;
+  /** How many hints of the challenge are shown. */
+  hints: number;
+  /** Whether the section of the challenge shows only its title. */
+  folded: boolean;
 }
 /** What tells a program as it came from one of the learner's with the same name. */
 const AS_IT_CAME: Partial<Record<string, string>> = { example: ' · original', new: ' · empty', challenge: ' · start' };
-const NO_WORK: Work = { assembled: null, assembledFor: null, problems: [], answeredFor: null, seed: null, test: 0, checked: null };
+const NO_WORK: Work = { assembled: null, assembledFor: null, problems: [], answeredFor: null, seed: null, test: 0, checked: null, hints: 0, folded: false };
 
 /** What the machine was loaded with: whose program, its name and text, what the assembler made of it, and its seed. */
 export interface Loaded {
@@ -83,12 +94,17 @@ interface Store {
   test: number;
   /** What the last check of the program in the editor said. */
   checked: Checked | null;
+  /** How many hints are shown, and whether the section shows only the title. Nobody stores either. */
+  hints: number;
+  folded: boolean;
   /** The solved challenges by their names. */
   solved: Record<string, Solved>;
 
   assembled: AssembleResult | null;
   assembledFor: string | null;
   problems: AsmProblem[];
+  /** The line that the cursor is to go to, until the editor has seen to it. */
+  lineAsked: number | null;
   /** The program in the machine. It stays after an edit or when another one is opened, so that the last run keeps its lines. */
   loaded: Loaded | null;
 
@@ -130,6 +146,14 @@ interface Store {
   setTest: (test: number) => void;
   /** Checks the program in the editor against the tests of its challenge, one after the other. The machine and its run stay as they are. */
   check: () => Promise<void>;
+  /** Puts the machine at the start of a test, from which Run, Step and Reset start from now on. */
+  stepThrough: (test: number) => Promise<void>;
+  /** Puts the challenge in the editor back to what it began with; undoDelete() brings the learner's text back. */
+  startAgain: () => void;
+  showHint: () => void;
+  setFolded: (folded: boolean) => void;
+  /** Has the editor put the cursor on a line. It takes the request back when it has done so. */
+  goToLine: (line: number) => void;
   /** Opens a copy of the program in the editor, which the browser keeps. */
   duplicate: () => void;
   /** Gives a program another name, and says why if it cannot have that one. */
@@ -192,7 +216,7 @@ const former = new Map<DocId, DocId>();
 export const takeFormerId = (id: DocId): DocId | undefined => { const was = former.get(id); former.delete(id); return was; };
 
 /** What a link can name, and where all of its kind are listed. */
-const LISTS = { example: { page: 'Learn', href: '/learn#examples' } } as const;
+const LISTS = { example: { page: 'Learn', href: '/learn#examples' }, challenge: { page: 'Practice', href: '/practice' } } as const;
 /** An id from an address can have any length. */
 const MOST_OF_AN_ID = 60;
 
@@ -482,7 +506,7 @@ export const useStudio = create<Store>((set, get) => {
     const own = new Set([...open, ...others].filter((d) => !docs.isUnchanged(d.id)).map((d) => d.name.toLowerCase()));
     const listed = ({ id, name, changed, origin }: Doc): Listed => {
       const as = docs.isUnchanged(id) && own.has(name.toLowerCase()) ? AS_IT_CAME[origin.kind] : '';
-      return { id, name, label: name + (as ?? ''), changed, unsaved: unsaved.some((u) => u.id === id) };
+      return { id, name, label: name + (as ?? ''), changed, unsaved: unsaved.some((u) => u.id === id), challenge: origin.kind === 'challenge' ? origin.id : null };
     };
     return { open: open.map(listed), others: others.map(listed), unsaved };
   };
@@ -512,6 +536,18 @@ export const useStudio = create<Store>((set, get) => {
     if (own === docs.isUnchanged(id) || known?.name !== name || known.unsaved !== (saved === 'full' || saved === 'refused')) {
       set({ fileName: name, own: !docs.isUnchanged(id), loaded: loaded?.doc === id ? { ...loaded, name } : loaded, ...lists() });
     }
+  };
+
+  /** Stores what waited for room, after something was deleted. What it returns are the words for sayTwo(), if they are needed. */
+  const fillRoom = (): Parameters<typeof sayTwo> | null => {
+    const names = new Map(docs.unsaved().map((u) => [u.id, u.name]));
+    let twice: Parameters<typeof sayTwo> | null = null;
+    for (const kept of docs.saveUnsaved()) {
+      if (kept.was === get().doc) { changed(kept.was, kept); continue; }
+      follow(kept.was, kept.id);
+      if (kept.saved === 'changed-elsewhere') twice = [names.get(kept.was)!, docs.get(kept.id)!.name, kept.was];
+    }
+    return twice;
   };
 
   /** Has the program in the editor assembled, once there is a pause in the changes. The run of its earlier text ends. */
@@ -544,12 +580,12 @@ export const useStudio = create<Store>((set, get) => {
     if (isLive(get())) void syncBreakpoints();
   };
 
-  /** The address of a link stands for its example only until the learner goes on to something else: opened again, it would hide that. */
+  /** The address of a link stands for its example or challenge only until the learner goes on to something else: opened again, it would hide that. */
   const leaveLink = () => {
     linkLeft = true;
     const { pathname, search } = window.location, query = new URLSearchParams(search);
-    if (!query.has('example')) return;
-    for (const key of ['example', 'step', 'input', 'tab']) query.delete(key);
+    if (!query.has('example') && !query.has('challenge')) return;
+    for (const key of ['example', 'challenge', 'step', 'input', 'tab']) query.delete(key);
     window.history.replaceState(null, '', pathname + (query.size ? `?${query}` : ''));
   };
 
@@ -559,8 +595,8 @@ export const useStudio = create<Store>((set, get) => {
     if (id !== before.doc) {
       visits++;
       if (assembleTimer) clearTimeout(assembleTimer); // it is for the other one
-      const { assembled, assembledFor, problems, seed, test, checked: said } = before;
-      works.set(before.doc, { assembled, assembledFor, problems, seed, test, checked: said, answeredFor });
+      const { assembled, assembledFor, problems, seed, test, checked: said, hints, folded } = before;
+      works.set(before.doc, { assembled, assembledFor, problems, seed, test, checked: said, hints, folded, answeredFor });
       const { answeredFor: answered, ...work } = works.get(id) ?? NO_WORK;
       answeredFor = answered;
       set({ ...work, notice: before.notice?.offline ? before.notice : null });
@@ -600,8 +636,8 @@ export const useStudio = create<Store>((set, get) => {
   return {
     // As the page is made in advance: what the browser keeps comes with init()
     doc: '', fileName: isaOf().examples[0].file, source: isaOf().examples[0].source, own: false,
-    open: [{ id: '', name: isaOf().examples[0].file, label: isaOf().examples[0].file, unsaved: false, changed: 0 }], others: [], unsaved: [], deleted: null,
-    challenge: null, test: 0, checked: null, solved: {},
+    open: [{ id: '', name: isaOf().examples[0].file, label: isaOf().examples[0].file, unsaved: false, changed: 0, challenge: null }], others: [], unsaved: [], deleted: null,
+    challenge: null, test: 0, checked: null, hints: 0, folded: false, solved: {}, lineAsked: null,
     assembled: null, assembledFor: null, problems: [], loaded: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, stepping: false, speed: 1, applying: false, notice: null, consoleUnread: false,
@@ -631,7 +667,7 @@ export const useStudio = create<Store>((set, get) => {
       document.addEventListener('visibilitychange', catchUp); // a tab that sleeps can miss the others
       // Back leads to addresses from before that; once the router has read this one
       window.addEventListener('popstate', () => { setTimeout(() => { if (linkLeft) leaveLink(); }); });
-      if (link.get('example')) void get().openLink(link);
+      if (link.get('example') || link.get('challenge')) void get().openLink(link);
       else void bring();
     },
 
@@ -708,6 +744,35 @@ export const useStudio = create<Store>((set, get) => {
       if (kept !== 'saved') set({ notice: { kind: 'error', text: `“${spec.title}” is solved, but this browser ${kept === 'full' ? 'has no room left' : 'does not allow this page to store anything'}, so that is forgotten when you close this page.` } });
     },
 
+    stepThrough: async (test) => {
+      if (get().busy) return;
+      stopStepping();
+      get().setTest(test);
+      set({ busy: true });
+      // One that is there but has begun goes back to its start
+      if (isLive(get()) && get().sim?.state !== 'loaded') await startOver();
+      else await get().ensureLoaded();
+      set({ busy: false });
+    },
+
+    startAgain: () => {
+      const { doc, fileName: name, source, own, deleted: before } = get(), deleted = docs.startAgain(doc);
+      leaveLink();
+      if (!deleted) {
+        void bring();
+        if (own) set({ notice: { kind: 'info', text: `${name} was changed in another browser tab, so it did not start over.${get().source === source ? '' : ' This is how it is there.'}` } });
+        return;
+      }
+      const twice = fillRoom();
+      set({ solved: docs.solved(), checked: null, deleted: { ...deleted, front: true, before, startedAgain: true } });
+      void bring();
+      if (twice) sayTwo(...twice);
+    },
+
+    showHint: () => set({ hints: get().hints + 1 }),
+    setFolded: (folded) => set({ folded }),
+    goToLine: (line) => set({ lineAsked: line }),
+
     duplicate: () => {
       const { fileName: name, source, breakpoints, doc } = get(), { isa, origin } = docs.get(doc)!;
       docs.add({ name, source, breakpoints, isa, origin: origin.kind === 'challenge' ? { kind: 'new' } : origin }); // a challenge has one draft
@@ -742,15 +807,7 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     remove: (id = get().doc) => {
-      const front = id === get().doc, own = !docs.isUnchanged(id), name = docs.get(id)?.name, deleted = docs.remove(id);
-      // There is room now
-      const names = new Map(docs.unsaved().map((u) => [u.id, u.name]));
-      let twice: [was: string, now: string, other: DocId] | null = null;
-      for (const kept of docs.saveUnsaved()) {
-        if (kept.was === get().doc) { changed(kept.was, kept); continue; }
-        follow(kept.was, kept.id);
-        if (kept.saved === 'changed-elsewhere') twice = [names.get(kept.was)!, docs.get(kept.id)!.name, kept.was];
-      }
+      const front = id === get().doc, own = !docs.isUnchanged(id), name = docs.get(id)?.name, deleted = docs.remove(id), twice = fillRoom();
       leaveLink();
       set({ solved: docs.solved() });
       void bring(); // takes the notices of the program away that was there
@@ -966,8 +1023,19 @@ export const useStudio = create<Store>((set, get) => {
     setInspector: (t) => set({ inspector: t, consoleUnread: t === 'console' ? false : get().consoleUnread }),
     dismissNotice: () => set({ notice: null }),
 
-    /** Deep link: ?example=factorial&step=22&input=5&tab=stack opens an example already stepped to a point. */
+    /**
+     * Deep link: ?challenge=sum-array opens the learner's draft beside their programs, or what the challenge starts with.
+     * ?example=factorial&step=22&input=5&tab=stack opens an example alone, already stepped to a point.
+     */
     openLink: async (p) => {
+      const challenge = p.get('challenge');
+      if (challenge) {
+        const found = docs.openChallenge(challengeInLink(challenge)) !== null;
+        setTimeout(leaveLink); // see below; the draft is kept, so a reload needs no link
+        void bring();
+        if (!found) sayUnknown('challenge', challenge);
+        return;
+      }
       const id = p.get('example')!, opened = docs.openAlone(id, get().isa), assembled = bring();
       if (!opened) {
         setTimeout(leaveLink); // at the start the router has not taken over the history yet, and Back could not return to this entry

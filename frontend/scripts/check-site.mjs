@@ -1,7 +1,8 @@
 /*
  * Checks the built site in Chrome, with no backend: every example, opened from Learn and run to its end,
- * must print what the simulator prints under CPython, in as many steps. An error in the console, a failed
- * request or a request to another origin fails the check too. From frontend/:
+ * must print what the simulator prints under CPython, in as many steps, and every challenge, opened by its
+ * link, must be solved by its first solution. An error in the console, a failed request or a request to
+ * another origin fails the check too. From frontend/:
  *
  *   npm run build && node --no-warnings scripts/check-site.mjs
  *
@@ -14,13 +15,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { CHALLENGES } from '../src/isa/mips32/challenges.generated.ts';
 import { EXAMPLES } from '../src/isa/mips32/examples.ts';
 
 const frontend = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(frontend, '..');
 const PYTHON = process.env.PYTHON
   ?? ['backend/venv/Scripts/python.exe', 'backend/venv/bin/python'].map((p) => join(repo, p)).find((p) => existsSync(p)) ?? 'python';
-const PAGES = { '/': 'Code', '/datapath': 'Datapath', '/memory': 'Memory', '/profile': 'Profile', '/convert': 'Convert', '/learn': 'Learn' };
+const PAGES = { '/': 'Code', '/datapath': 'Datapath', '/memory': 'Memory', '/profile': 'Profile', '/convert': 'Convert', '/learn': 'Learn', '/practice': 'Practice' };
 const AT_ONCE = 4;
 const PATIENCE = 30_000;
 
@@ -176,6 +178,23 @@ async function checkExample(context, site, example, { given, output, end }) {
   await close();
 }
 
+async function checkChallenge(context, site, { spec }) {
+  const { page, problems, until, close } = await visit(context, site, `/?challenge=${spec.id}`);
+  await until((text) => /^Ready/.test(text));
+  const section = page.getByRole('region', { name: `Challenge: ${spec.title}`, exact: true }), says = section.getByRole('status');
+  const source = readFileSync(join(repo, 'challenges', spec.isa, spec.id, spec.solution[0].file), 'utf8');
+  await page.locator('.monaco-editor .view-lines').waitFor();
+  await page.locator('.monaco-editor textarea').first().focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText(source.replace(/\r/g, '').replace(/^[ \t]+/gm, '')); // the editor indents a line like the one before it
+  await section.getByRole('button', { name: 'Check', exact: true }).click();
+  await says.filter({ hasText: /\.$/ }).waitFor({ state: 'attached' });
+  const solved = await section.getByText('Solved', { exact: true }).isVisible();
+  check(solved, `${spec.id}: its solution does not solve it: "${await says.textContent()}"`);
+  check(!problems.size, `${spec.id}: ${[...problems].join('; ')}`);
+  await close();
+}
+
 const address = process.argv[2];
 const results = expected();
 const { site, close } = address ? { site: new URL(address).origin, close: async () => {} } : await serve();
@@ -186,6 +205,7 @@ try {
   const jobs = [
     ...Object.keys(PAGES).map((path) => [path, () => checkPage(context, site, path)]),
     ...EXAMPLES.map((example) => [example.id, () => checkExample(context, site, example, results[example.id])]),
+    ...CHALLENGES.map((challenge) => [challenge.spec.id, () => checkChallenge(context, site, challenge)]),
   ];
   const work = async ([name, run]) => run().catch((e) => check(false, `${name}: ${e.message.split('\n')[0]}`));
   await work(jobs.shift());        // a first visit, which downloads everything; the others find it in the cache
@@ -195,5 +215,5 @@ try {
   await close();
 }
 console.log(failures.length ? `${failures.length} of ${count} checks of ${site} failed:\n  ${failures.join('\n  ')}`
-  : `${count} checks of ${site} passed: ${Object.keys(PAGES).length} pages and ${EXAMPLES.length} examples in Chrome`);
+  : `${count} checks of ${site} passed: ${Object.keys(PAGES).length} pages, ${EXAMPLES.length} examples and ${CHALLENGES.length} challenges in Chrome`);
 process.exit(failures.length ? 1 : 0);

@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
-import { expect, open, PAGES, scroll, test } from './test';
+import { expect, MODES, open, scroll, test } from './test';
 
 /** By how many pixels an element can scroll, across and down. */
 const slack = (page: Page, selector: string) => page.locator(selector).evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]);
 /** The pages in an order that starts from Code, so that each of them is a change. */
-const ROUND = [...Object.entries(PAGES).slice(1), ['/', PAGES['/']]];
+const ROUND = [...Object.entries(MODES).slice(1), ['/', MODES['/']]];
 
 test('only the content of a page scrolls, not the page around it', async ({ page }) => {
   await open(page, '/?example=factorial&step=22&input=3');

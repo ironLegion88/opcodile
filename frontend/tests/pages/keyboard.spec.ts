@@ -9,7 +9,7 @@ test('every page has a title and one main heading of its own', async ({ page }) 
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     titles.add(await page.title());
   }
-  expect([...titles]).toEqual(['Opcodile, a MIPS32 simulator', 'Datapath · Opcodile', 'Memory · Opcodile', 'Run profile · Opcodile', 'Convert · Opcodile', 'Learn · Opcodile']);
+  expect([...titles]).toEqual(['Opcodile, a MIPS32 simulator', 'Datapath · Opcodile', 'Memory · Opcodile', 'Run profile · Opcodile', 'Convert · Opcodile', 'Learn · Opcodile', 'Practice · Opcodile']);
 });
 
 test('the first Tab offers to skip the navigation', async ({ page }) => {

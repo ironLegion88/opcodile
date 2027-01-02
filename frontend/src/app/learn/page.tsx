@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Page from '@/components/shell/Page';
 import Sideways from '@/components/ui/Sideways';
@@ -21,7 +22,7 @@ function Guide({ id, title, children }: { id: string; title: string; children: R
 
 export default function LearnPage() {
   const isa = useIsa();
-  const { examples, table, environment, guides, questions, differences, language } = isa;
+  const { examples, table, environment, guides, questions, differences, language, challengeSets } = isa;
   const router = useRouter();
   const [topic, setTopic] = useState<(typeof TOPICS)[number]>('All');
   const [q, setQ] = useState('');
@@ -48,6 +49,11 @@ export default function LearnPage() {
             <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.02em]">Learn {language.name} by watching it run</h1>
             <p className="m-0 serif text-[18px] leading-[1.6] text-ink-2">Every example opens in Code with breakpoints set where the interesting thing happens. Step through it, rewind when you lose the thread, and check the guides when something surprises you.</p>
           </header>
+
+          <p className="m-0 -my-6 py-4 border-y border-rule flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[14px]">
+            <Link href="/practice" className="text-[18px] font-bold">Practice</Link>
+            <span className="text-ink-2">{challengeSets.find((s) => s.id === 'practice')?.challenges.length} short tasks to solve in the editor. The simulator checks your program and shows what each test expected.</span>
+          </p>
 
           <section id="examples" aria-labelledby="ex-h" className="scroll-mt-6 flex flex-col gap-5">
             <div className="flex flex-wrap items-end gap-3">

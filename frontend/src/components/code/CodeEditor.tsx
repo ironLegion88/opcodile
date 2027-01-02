@@ -234,6 +234,18 @@ export default function CodeEditor() {
     program.revealed = pcLine;
   }, [doc, breakpoints, pcLine, mounted]);
 
+  // A line that something else on the page leads to
+  const lineAsked = useStudio((s) => s.lineAsked);
+  useEffect(() => {
+    const ed = edRef.current, model = ed?.getModel();
+    if (lineAsked === null || !mounted || !ed || !model) return;
+    useStudio.setState({ lineAsked: null });
+    const lineNumber = Math.min(lineAsked, model.getLineCount());
+    ed.setPosition({ lineNumber, column: model.getLineFirstNonWhitespaceColumn(lineNumber) || 1 });
+    ed.revealLineInCenterIfOutsideViewport(lineNumber);
+    ed.focus();
+  }, [lineAsked, mounted]);
+
   // assembler errors as squiggles
   useEffect(() => {
     const ed = edRef.current, m = monacoRef.current;

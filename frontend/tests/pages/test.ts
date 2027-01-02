@@ -2,8 +2,10 @@ import { test as base, expect, type BrowserContext, type Locator, type Page } fr
 
 export { expect };
 
-/** The routes, with what each is called. */
-export const PAGES = { '/': 'Code', '/datapath': 'Datapath', '/memory': 'Memory', '/profile': 'Profile', '/convert': 'Convert', '/learn': 'Learn' } as const;
+/** The pages that the navigation leads to, with what each is called. */
+export const MODES = { '/': 'Code', '/datapath': 'Datapath', '/memory': 'Memory', '/profile': 'Profile', '/convert': 'Convert', '/learn': 'Learn' } as const;
+/** All pages. */
+export const PAGES = { ...MODES, '/practice': 'Practice' } as const;
 
 /** `agent` is what the browser says it is, where that must be something else than it would say. */
 export interface Options { agent: string | undefined }
@@ -61,6 +63,17 @@ export const kept = (page: Page) => page.evaluate(() => {
   return JSON.parse(localStorage.getItem(`opcodile.doc.v1.${left.front}`)!) as { name: string; source: string; breakpoints: number[] } | null;
 });
 
+/** Replaces the text in the editor, as by pasting. Not with insertText(), for which the editor indents the lines, and which Firefox does twice. */
+export async function replace(page: Page, source: string) {
+  await page.locator('.monaco-editor textarea').first().focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.evaluate((text) => {
+    const { editor } = (window as unknown as { monaco: { editor: { getEditors(): { trigger(by: string, command: string, args: object): void }[] } } }).monaco;
+    editor.getEditors()[0].trigger('keyboard', 'paste', { text, pasteOnNewLine: false });
+  }, source);
+  await expect.poll(async () => (await kept(page))?.source).toBe(source);
+}
+
 /** The header's list of programs. */
 export const programs = (page: Page) => page.getByRole('combobox', { name: 'Program', exact: true });
 
@@ -69,7 +82,8 @@ export async function open(page: Page, address: string) {
   const { pathname, searchParams: link } = new URL(address, 'http://page');
   await page.goto(address);
   // With input in the link, the program waits for it for a moment on its way to the step
-  const there = link.has('input') ? new RegExp(` · step ${link.get('step')}$`) : link.has('step') ? /^(Paused|Finished|Waiting for .+ in the console|Stopped)/ : /^(Ready|Loaded) · |^\d+ assembly errors?$/;
+  const there = link.has('challenge') ? /^Ready|^\d+ assembly errors?$/ // one that begins without an instruction has no number of them
+    : link.has('input') ? new RegExp(` · step ${link.get('step')}$`) : link.has('step') ? /^(Paused|Finished|Waiting for .+ in the console|Stopped)/ : /^(Ready|Loaded) · |^\d+ assembly errors?$/;
   await expect(page.locator('header [role=status]')).toHaveText(there, { timeout: 60_000 });
   // A link's program is "Ready" before it is loaded; until then the page ignores Run and Step, also from the keyboard
   await expect(page.locator('[role=toolbar] [title$="(F5)"][aria-disabled=true]')).toHaveCount(0);

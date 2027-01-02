@@ -668,6 +668,53 @@ describe('a challenge', () => {
     expect(a.docs.solved()[C]).not.toHaveProperty('source');
   });
 
+  it('starts again in its tab, and its draft comes back', () => {
+    const { docs } = tab();
+    docs.openChallenge(C);
+    const other = docs.add(mine()).id;
+    docs.show(MINE);
+    expect(docs.startAgain(MINE)).toBeNull(); // it is at its start
+    expect(docs.startAgain(other)).toBeNull(); // not for a challenge
+    docs.edit(MINE, 'solution', [1]);
+    docs.solve(C, work('solution'), docs.era());
+    const before = docs.layout, removed = docs.startAgain(MINE)!;
+    expect(docs.layout.left).toEqual(before.left);
+    expect(front(docs)).toMatchObject({ id: MINE, source: STARTER, breakpoints: [] });
+    expect(docs.isUnchanged(MINE)).toBe(true);
+    expect(docs.solved()[C]).not.toHaveProperty('source');
+    expect(local.getItem(DOC + MINE)).toBeNull();
+    expect(tab().docs.openChallenge(C)).toBe(MINE);
+    expect(docs.restore(removed)).toEqual({ id: MINE, saved: 'saved' });
+    expect(docs.layout.left).toEqual(before.left);
+    expect(front(docs)).toMatchObject({ source: 'solution', breakpoints: [1] });
+    expect(docs.solved()[C].source).toBe('solution');
+  });
+
+  it('does not start again over what another browser tab has written', () => {
+    const a = tab();
+    a.docs.openChallenge(C);
+    a.docs.edit(MINE, 'by a');
+    const b = tab();
+    b.docs.openChallenge(C);
+    b.docs.edit(MINE, 'by b');
+    expect(a.docs.startAgain(MINE)).toBeNull();
+    expect(json(DOC + MINE).source).toBe('by b');
+    expect(front(a.docs)).toMatchObject({ id: MINE, source: 'by b' });
+
+    // Nor while its own last text waits for room
+    const key = DOC + MINE;
+    a.docs.edit(MINE, 'by a again');
+    local.removeItem(VERSIONS + MINE); // which would make room
+    local.room = local.used;
+    a.docs.edit(MINE, 'by a, too long for the room that is left'.repeat(20));
+    expect(a.docs.unsaved()).toHaveLength(1);
+    local.room = Infinity;
+    local.setItem(key, JSON.stringify({ ...json(key), source: 'by b again', rev: 'of b' }));
+    expect(a.docs.startAgain(MINE)).toBeNull();
+    expect(front(a.docs).source).toContain('too long');
+    expect(json(key).source).toBe('by b again');
+  });
+
   it('is solved without the text of a draft that was deleted during the check', () => {
     const { docs } = tab();
     docs.openChallenge(C);

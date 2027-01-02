@@ -21,6 +21,12 @@ const MODES = [
   { href: '/learn', label: 'Learn', icon: BookOpen },
 ];
 
+/** Whether a page belongs to an item of the navigation: as the page itself, or, as Practice does to Learn, as a part of it. */
+function markOf(href: string, path: string): 'page' | 'true' | undefined {
+  if (href === '/' ? path === '/' : path.startsWith(href)) return 'page';
+  return href === '/learn' && path.startsWith('/practice') ? 'true' : undefined;
+}
+
 export function AluMark({ size = 28, className = '' }: { size?: number; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true" className={className}>
@@ -138,7 +144,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const tone = { quiet: 'text-ink-2', live: 'text-control', now: 'text-ink', error: 'text-correction' }[status.tone];
-  const showTransport = !path.startsWith('/learn');
+  const showTransport = !path.startsWith('/learn') && !path.startsWith('/practice');
 
   return (
     <div className="h-dvh grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] md:not-short:grid-cols-[76px_minmax(0,1fr)] md:not-short:grid-rows-[auto_minmax(0,1fr)] short:grid-rows-[minmax(0,1fr)_auto]">
@@ -148,10 +154,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <AluMark />
         </Link>
         {MODES.map((m) => {
-          const on = m.href === '/' ? path === '/' : path.startsWith(m.href);
+          const on = markOf(m.href, path);
           const Icon = m.icon;
           return (
-            <Link key={m.href} href={m.href} aria-current={on ? 'page' : undefined}
+            <Link key={m.href} href={m.href} aria-current={on}
               className={`w-[62px] py-2 flex flex-col items-center gap-1 rounded-xl text-[11.5px] font-semibold transition-colors ${on ? 'bg-paper text-control' : 'text-plate-ink-2 hover:text-plate-ink hover:bg-plate-2'}`}>
               <Icon size={20} strokeWidth={1.8} />
               {m.label}
@@ -214,10 +220,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       <nav aria-label="Modes" className="md:not-short:hidden grid grid-cols-6 border-t border-rule bg-plate text-plate-ink [--focus:var(--plate-ink)]">
         {MODES.map((m) => {
-          const on = m.href === '/' ? path === '/' : path.startsWith(m.href);
+          const on = markOf(m.href, path);
           const Icon = m.icon;
           return (
-            <Link key={m.href} href={m.href} aria-current={on ? 'page' : undefined}
+            <Link key={m.href} href={m.href} aria-current={on}
               className={`min-h-14 short:min-h-11 -outline-offset-4 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${on ? 'bg-paper text-control [--focus:var(--control)]' : 'text-plate-ink-2'}`}>
               <Icon size={19} strokeWidth={1.8} />{m.label}
             </Link>

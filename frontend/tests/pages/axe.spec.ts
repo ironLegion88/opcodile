@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { draft, expect, open, PAGES, scroll, test } from './test';
+import { draft, expect, open, PAGES, replace, scroll, test } from './test';
 
 /** Desktop, tablet and phone. */
 const WIDTHS = [1440, 820, 390];
@@ -58,6 +59,42 @@ for (const theme of ['light', 'dark']) {
     await page.getByRole('textbox').fill('0x24020004\n0x0000000c\nnot a word');
     await expect(page.getByRole('radio', { name: /^Read the bits of/ }).first()).toBeVisible();
     found.push(...await violations(page, 'Convert, words to assembly'));
+    expect(found).toEqual([]);
+  });
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`axe finds nothing in a challenge, its locked settings and the question before all is deleted, ${theme}`, async ({ page }) => {
+    const found: string[] = [], look = async (where: string) => {
+      for (const width of [1440, 390]) {
+        await resize(page, width);
+        found.push(...await violations(page, `${where}, ${width}px`));
+      }
+    };
+    await open(page, `/?challenge=no-stalls&theme=${theme}`);
+    const section = page.getByRole('region', { name: 'Challenge: ' });
+    await look('at its start');
+    await section.getByRole('button', { name: 'Check' }).click();
+    await expect(section.getByText('Goal missed')).toBeVisible();
+    await section.getByRole('button', { name: 'Show a hint' }).click();
+    await look('a goal missed, with a hint');
+    await replace(page, readFileSync('../challenges/mips32/no-stalls/solution.s', 'utf8').replace(/\r/g, ''));
+    await section.getByRole('button', { name: 'Check' }).click();
+    await expect(section.getByText('Solved', { exact: true })).toBeVisible();
+    await look('solved');
+    await section.getByRole('button', { name: 'Task and tests' }).click();
+    await look('folded');
+    await page.keyboard.press('F10');
+    await expect(page.locator('header [role=status]')).toHaveText(/ · step 1$/);
+    for (const name of ['Profile', 'Memory']) {
+      await page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name, exact: true }).click();
+      await expect(page.getByText('is measured with these settings')).toBeVisible();
+      await look(`locked settings on ${name}`);
+    }
+    await page.getByRole('button', { name: 'Program menu' }).click();
+    await page.getByRole('menuitem', { name: /^Delete programs and reset/ }).click();
+    await expect(page.getByRole('button', { name: 'Delete and reset' })).toBeVisible();
+    await look('the question');
     expect(found).toEqual([]);
   });
 }
