@@ -4,8 +4,8 @@ export { expect };
 
 /** The pages that the navigation leads to, with what each is called. */
 export const MODES = { '/': 'Code', '/datapath': 'Datapath', '/memory': 'Memory', '/profile': 'Profile', '/convert': 'Convert', '/learn': 'Learn' } as const;
-/** All pages. */
-export const PAGES = { ...MODES, '/practice': 'Practice' } as const;
+/** All pages, with the one for an address that leads to none. */
+export const PAGES = { ...MODES, '/practice': 'Practice', '/no-such-page': 'Missing' } as const;
 
 /** `agent` is what the browser says it is, where that must be something else than it would say. */
 export interface Options { agent: string | undefined }
@@ -15,6 +15,9 @@ export interface Options { agent: string | undefined }
  * for which it looks for equal words; the second only says that a change of size is dealt with in the next frame.
  */
 const HARMLESS = /^(Unhandled Promise Rejection: )?Canceled: Canceled$|^(Error: )?ResizeObserver loop /;
+
+/** Whether an address is one of those that the tests open because there is no page. The browser logs that as an error. */
+const isMissing = (url: string) => /no-such-page(\?|$)/.test(url);
 
 /**
  * Pages of one browser context per worker, so that only the first one downloads the simulator. A page starts without a
@@ -32,7 +35,7 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext } & Optio
     // Firefox and WebKit report every request that ends because its page is left, WebKit also when the next page has begun
     let leaving = false;
     const note = (error: string) => { if (!leaving && !HARMLESS.test(error)) errors.push(error); };
-    page.on('console', (m) => { if (m.type() === 'error') note(m.text()); });
+    page.on('console', (m) => { if (m.type() === 'error' && !isMissing(m.location().url)) note(m.text()); });
     page.on('pageerror', (e) => note(String(e)));
     page.on('domcontentloaded', () => { leaving = false; });
     if (viewport) await page.setViewportSize(viewport);
