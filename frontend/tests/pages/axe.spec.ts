@@ -116,6 +116,43 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+for (const theme of ['light', 'dark']) {
+  test(`axe finds nothing in a selection and in the other places of its word, ${theme}`, async ({ page }) => {
+    await draft(page, '.text\nzero: move $t0, $zero # zero\n');
+    await open(page, `/?theme=${theme}`);
+    await page.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowDown');
+    const same = page.locator('.monaco-editor .wordHighlightText'), found: string[] = [];
+    await expect(same).toHaveCount(3); // a label, a register, a comment
+    found.push(...await violations(page, 'the cursor in a word'));
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+Shift+ArrowLeft');
+    await expect(page.locator('.monaco-editor .selected-text')).toHaveCount(1);
+    await expect(same).toHaveCount(3);
+    found.push(...await violations(page, 'a word of a comment selected'));
+    expect(found).toEqual([]);
+  });
+
+  test(`axe finds nothing in the editor's list of commands, ${theme}`, async ({ page }) => {
+    await open(page, `/?theme=${theme}`);
+    await page.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.press('F1');
+    const list = page.locator('.quick-input-widget'), box = list.getByRole('textbox').or(list.getByRole('combobox')), rows = list.getByRole('option');
+    await expect(rows.first()).toBeVisible();
+    const found: string[] = [];
+    for (const [words, row] of [['', /./], ['program', /Next Program/], ['no such command', /No matching/]] as const) {
+      await box.fill(`>${words}`);
+      await expect(rows.filter({ hasText: row }).first()).toBeVisible();
+      for (const width of [1440, 360]) {
+        await resize(page, width);
+        found.push(...await violations(page, `"${words}", ${width}px`));
+      }
+    }
+    expect(found).toEqual([]);
+  });
+}
+
 test('the hints in empty text boxes are as dark as the quietest text', async ({ page }) => {
   for (const [path, box] of [['/learn', 'mnemonic or what it does'], ['/memory', '0x10010000']]) {
     for (const theme of ['light', 'dark']) {
