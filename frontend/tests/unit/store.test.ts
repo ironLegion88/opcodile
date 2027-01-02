@@ -2203,6 +2203,122 @@ describe('a challenge', () => {
     expect(app()).toMatchObject({ doc: draft(PLAIN), source: THREE, own: true, deleted: null, sim: { state: 'paused' } });
   });
 
+  it('starts again in place, and Undo brings the draft back', async () => {
+    const { app, mine, deletedText } = await start();
+    app().startAgain(); // not a challenge
+    expect(app()).toMatchObject({ doc: mine, source: THREE, deleted: null });
+    app().openChallenge(PLAIN);
+    app().startAgain(); // at its start
+    expect(app().deleted).toBeNull();
+    app().setSource(THREE);
+    await app().check();
+    app().showHint();
+    app().startAgain();
+    await settled();
+    expect(app()).toMatchObject({ doc: draft(PLAIN), source: plain.starter, own: false, checked: null, assembledFor: plain.starter });
+    expect(app().solved[PLAIN]).not.toHaveProperty('source');
+    expect(deletedText(app().deleted!)).toBe('sum-array.s is back at its start.');
+    app().undoDelete();
+    await settled();
+    expect(app()).toMatchObject({ doc: draft(PLAIN), source: THREE, own: true, deleted: null, solved: { [PLAIN]: { source: THREE } } });
+    app().remove();
+    expect(deletedText(app().deleted!)).toBe('sum-array.s was deleted.');
+  });
+
+  it('does not start again over what another browser tab has written, and shows that', async () => {
+    const { app } = await start(), key = DOC + draft(PLAIN);
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    storage.setItem(key, JSON.stringify({ ...stored(draft(PLAIN)), source: 'theirs', rev: 'theirs' }));
+    app().startAgain();
+    expect(stored(draft(PLAIN)).source).toBe('theirs');
+    expect(app()).toMatchObject({ source: 'theirs', deleted: null, notice: { kind: 'info', text: 'sum-array.s was changed in another browser tab, so it did not start over. This is how it is there.' } });
+  });
+
+  it('makes room for another program when it starts again', async () => {
+    const { app, mine } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource('long'.repeat(500));
+    app().show(mine);
+    for (const key of [...storage.entries.keys()].filter((k) => k.startsWith('opcodile.versions.'))) storage.removeItem(key); // which would make room
+    storage.room = storage.used;
+    app().setSource(`${THREE}\nfourth`);
+    expect(app().unsaved).toHaveLength(1);
+    app().show(draft(PLAIN));
+    app().startAgain();
+    expect(app()).toMatchObject({ source: plain.starter, unsaved: [] });
+    expect(stored(mine).source).toBe(`${THREE}\nfourth`);
+  });
+
+  it('is not loaded twice when a test is stepped through while Run loads it', async () => {
+    const { app, engine } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    const run = app().run(), through = app().stepThrough(0);
+    await through;
+    await run;
+    expect(engine.loadTest).toHaveBeenCalledTimes(1);
+    expect(app()).toMatchObject({ busy: false, sim: { state: 'running' } });
+    await app().stepThrough(0);
+    expect(app()).toMatchObject({ busy: false, sim: { steps: 0, state: 'loaded' } });
+  });
+
+  it('puts the machine at the start of the test that is stepped through', async () => {
+    const { app, engine } = await start();
+    app().openChallenge(PLAIN);
+    app().setSource(THREE);
+    await app().stepThrough(1);
+    expect(engine.loadTest.mock.calls).toEqual([[THREE, plain.spec, 1]]);
+    expect(app()).toMatchObject({ test: 1, loaded: { challenge: { id: PLAIN, test: 1 } }, sim: { steps: 0, state: 'loaded' } });
+    await app().stepThrough(1); // it is there
+    expect(engine.loadTest).toHaveBeenCalledTimes(1);
+    await app().step();
+    await app().stepThrough(1);
+    expect(app()).toMatchObject({ test: 1, sim: { steps: 0, state: 'loaded' } });
+    await app().step();
+    await app().stepThrough(0);
+    expect(app()).toMatchObject({ test: 0, loaded: { challenge: { id: PLAIN, test: 0 } }, sim: { steps: 0, state: 'loaded' } });
+  });
+
+  it('keeps its hints and whether it is folded while another program is open', async () => {
+    const { app, mine } = await start();
+    app().openChallenge(PLAIN);
+    app().showHint();
+    app().showHint();
+    app().setFolded(true);
+    app().show(mine);
+    expect(app()).toMatchObject({ hints: 0, folded: false });
+    app().openChallenge(PLAIN);
+    expect(app()).toMatchObject({ hints: 2, folded: true });
+  });
+
+  it('opens from a link beside the other programs, and the address does not open it again', async () => {
+    const mine = { fileName: 'mine.s', source: THREE, exampleId: null, breakpoints: [] };
+    for (const id of ['sum-array', PLAIN]) {
+      const { app, location, session, goBack } = await open({ draft: mine, search: `?challenge=${id}&theme=dark` });
+      expect(app()).toMatchObject({ challenge: PLAIN, source: plain.starter, assembledFor: plain.starter, loaded: null, busy: false, notice: null });
+      expect(app().open.map((o) => o.name)).toEqual(['mine.s', 'sum-array.s']);
+      await new Promise((done) => setTimeout(done));
+      expect(location.search).toBe('?theme=dark');
+      await goBack(`?challenge=${id}`);
+      expect(location.search).toBe('');
+      app().setSource('my answer');
+      expect((await open({ session, search: `?challenge=${id}` })).app()).toMatchObject({ source: 'my answer', own: true });
+      await new Promise((done) => setTimeout(done));
+      storage.clear();
+    }
+  });
+
+  it('is said not to exist if a link names one that does not, and the program stays', async () => {
+    const { app, location } = await open({ draft: { fileName: 'mine.s', source: THREE, exampleId: null, breakpoints: [] }, search: '?challenge=no-such&theme=dark' });
+    expect(app()).toMatchObject({
+      fileName: 'mine.s', source: THREE, challenge: null, assembledFor: THREE,
+      notice: { kind: 'info', text: 'There is no challenge called “no-such”. All challenges are on Practice.', link: { href: '/practice', text: 'See the challenges' } },
+    });
+    await new Promise((done) => setTimeout(done));
+    expect(location.search).toBe('?theme=dark');
+  });
+
   it('is an ordinary program as a copy', async () => {
     const { app } = await start();
     app().openChallenge(PLAIN);
