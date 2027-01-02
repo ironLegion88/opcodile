@@ -2,6 +2,16 @@ import type { CacheConfig, CacheState, PipelineState, RunStats, SimConfig, Stage
 
 // What the pages work out from the answers of the timing model
 
+/** The branch predictors, as the settings name them. */
+export const PREDICTORS: { value: SimConfig['predictor']; label: string }[] = [
+  { value: 'not-taken', label: 'Always not taken' },
+  { value: 'taken', label: 'Always taken' },
+  { value: '1bit', label: '1-bit history' },
+  { value: '2bit', label: '2-bit saturating' },
+];
+/** The name of a predictor inside a sentence. */
+export const predictorName = (p: SimConfig['predictor']) => PREDICTORS.find((o) => o.value === p)?.label.toLowerCase() ?? p;
+
 const STAGES: StageName[] = ['IF', 'ID', 'EX', 'MEM', 'WB'];
 
 /** Where nothing moves for more cycles than this, the pipeline diagram shows only the first and the last of them. */

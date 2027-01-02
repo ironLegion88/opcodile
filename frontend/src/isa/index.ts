@@ -11,6 +11,12 @@ export function isaOf(id = 'mips32'): IsaModule {
   return isa;
 }
 
+/** The name in saved work of a challenge that a link means. An id alone means one of the usual instruction set, for ever: links outlive releases. */
+export const challengeInLink = (id: string): string => (id.includes('/') ? id : `${isaOf().id}/${id}`);
+
+/** The address that opens a challenge. */
+export const challengeAddress = (name: string): string => `/?challenge=${name.startsWith(`${isaOf().id}/`) ? name.slice(isaOf().id.length + 1) : name}`;
+
 /** A challenge by its name in saved work: its instruction set and its id, as in "mips32/sum-array". Null if this page does not have it. */
 export function challengeOf(name: string): ChallengeEntry | null {
   const at = name.indexOf('/');
