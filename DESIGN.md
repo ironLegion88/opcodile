@@ -286,7 +286,7 @@ All three are self-hosted variable woff2 files in `frontend/src/fonts`, split la
 
 ### Hierarchy
 - **Display** (mono 600, clamp(26px, 2.8vw, 40px), 1.25, -0.01em): the instruction at the PC, once per view, on Code and on Datapath. When nothing is loaded it falls back to sans 600 at clamp(22px, 2.2vw, 30px).
-- **Headline** (sans 700, 24px, -0.01em): route titles (Run profile, Convert) and Learn section heads. Learn's page title alone is 34px, -0.02em.
+- **Headline** (sans 700, 24px, -0.01em): route titles (Run profile, Convert) and Learn section heads. The titles of Learn, Practice and the page for unknown addresses are 34px, -0.02em.
 - **Title** (sans 700, 20px, -0.01em): panel and subsection heads (Five-stage pipeline, a Memory address view, a guide's title).
 - **Body** (sans 400, 14px, 1.45, tabular figures): the default. Notices run at 13.5px; the RTL line under the display instruction at 14.5px.
 - **Control** (sans, 13px): buttons, the status line, inspector tabs (13.5px), file picker (mono 13px). The primary button is 600 at 13.5px.
@@ -365,15 +365,15 @@ Learn's examples and the challenges of Practice are one kind of list: numbered i
 
 ### Challenge Section
 The task of the program in the editor, as a labelled region on paper, closed by a 1px rule.
-- **Head:** one row that stays while the rest scrolls: a ghost icon button that folds the section, the title (sans 700, 16px) with an ink tick and "Solved" beside it, and Check. Check is a sheet button, because the filled ones on Code are Run and Send. Folded, the head is all there is, and a sentence says what the last check found.
+- **Head:** one row that stays while the rest scrolls: a ghost icon button that folds the section, the title (sans 700, 16px) with an ink tick and "Solved" beside it, and Check. Check is a sheet button, because the filled ones on Code are Run and Send. Below it a sentence says what the last check found, where the section is folded or does not scroll by itself (below 1024px, and in windows less than 500px high). Elsewhere the section scrolls to the result.
 - **Task:** the serif at 15.5px, with code in mono on figure grey, as in Learn's prose. Topic, level and the link to all challenges stand below it in metadata.
 - **Tests:** a ruled list. Each starts with its state in words at 600 weight: "Passed" behind an ink tick, "Failed" or "Goal missed" in correction red behind a cross, "Not run" in ink-3. There is no green: passing is the normal case, and red already means that something went wrong. The name follows in ink, and what the test cost stands right-aligned in mono.
-- **One test:** it opens to what it gives and what it expects, in mono under small labels, then the sentence of the check in body ink, and the button "Step through this test". The first failed test is open, and before a check the one that Run starts from, which says so. A line number in the sentence is a link-coloured button that puts the cursor on that line; if the sentence is about a line that it does not name, "See line 5" follows it.
+- **One test:** it opens to the sentence of the check in body ink, then what it gives and what it expects, in mono under small labels, and the button "Step through this test". The first failed test is open, and before a check the one that Run starts from, which says so. A line number in the sentence is a link-coloured button that puts the cursor on that line; if the sentence is about a line that it does not name, "See line 5" follows it.
 - **After an edit:** the results stay, with a line above them that says that they are about the program before the last change.
-- **Save result:** a quiet button below the tests, with a sentence in ink-2 beside it about what the file is. It is there while the results are about the program as it is.
-- **Hints:** numbered, in the serif. They come after the first check, one for each press of a quiet button.
+- **Hints:** numbered, in the serif. They come below the tests after the first check, one for each press of a quiet button, which is gone once all tests pass. After a failed check the section scrolls as far as that button.
 - **Solved:** the one idea of the challenge in the serif, and the next challenge as a link.
-- **Solutions:** only once the challenge is solved, a ruled list like the tests: what the learner's own program costs, then each solution by its name, with its cost right-aligned in mono. A solution opens to its text, in mono on a sheet with a rule around it, which scrolls sideways if a line is too long.
+- **Solutions:** only once the challenge is solved, a ruled list like the tests: what the learner's own program costs, then each solution by its name, with its cost right-aligned in mono. A solution opens to its text, in mono on a sheet with a rule around it, which scrolls sideways if a line is too long, and fades where it goes on.
+- **Save result:** a quiet button below all that, with a sentence in ink-2 beside it about what the file is. It is there while the results are about the program as it is.
 - **Motion:** none of its own.
 
 ### Ruled Tables

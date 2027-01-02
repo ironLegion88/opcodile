@@ -105,7 +105,7 @@ function Solutions({ entry: { spec, timing, costs, solutions }, own }: { entry: 
     <div className="flex flex-col">
       <p id="solutions-h" className="m-0 mb-1.5 text-[12.5px] text-ink-2">Solutions, and what they cost in the test “{spec.test[measuredTest(spec)].name}”</p>
       <ul aria-labelledby="solutions-h" className="m-0 p-0 list-none border-y border-rule">
-        {own && <li className={`${ROW} pl-[22px]`}>{row('Yours', own)}</li>}
+        {own && <li data-own className={`${ROW} pl-[22px]`}>{row('Yours', own)}</li>}
         {spec.solution.map(({ file, name, about }, i) => {
           const source = solutions[i], shown = open.includes(i);
           return (
@@ -173,12 +173,14 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
   useEffect(() => {
     if (run === seen.current) return;
     seen.current = run;
-    const el = body.current, to = el?.querySelector<HTMLElement>(failed < 0 ? '[data-solved]' : `[data-test="${failed}"]`);
-    if (run === null || !beside || !el || !to) return;
+    // From the test that failed to the way to a hint, or from the idea to what the program costs
+    const el = body.current, find = (what: string) => el?.querySelector<HTMLElement>(what);
+    const from = find(failed < 0 ? '[data-solved]' : `[data-test="${failed}"]`), to = find(failed < 0 ? '[data-own]' : '[data-hint]') ?? from;
+    if (run === null || !beside || !el || !from || !to) return;
     // No further than it must, so that as much of the task as can be stays in view
-    const end = to.offsetTop + Math.min(to.offsetHeight, el.clientHeight - 24) + 12;
+    const end = Math.min(to.offsetTop + to.offsetHeight, from.offsetTop + el.clientHeight - 24) + 12;
     if (end > el.scrollTop + el.clientHeight) el.scrollTop = end - el.clientHeight;
-    else if (to.offsetTop < el.scrollTop) el.scrollTop = to.offsetTop - 12;
+    else if (from.offsetTop < el.scrollTop) el.scrollTop = from.offsetTop - 12;
   }, [run, failed, beside]);
 
   const said = run === null ? null : verdict(spec, results);
@@ -194,7 +196,10 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
         <span className="flex-1" />
         <button onClick={running ? undefined : () => void check()} aria-disabled={running || undefined} className={`${BUTTON} shrink-0 font-semibold px-4 aria-disabled:opacity-50`}>Check</button>
       </div>
-      <p role="status" className={folded && (running || said) ? 'm-0 pl-4 sm:pl-12 pr-4 pb-2.5 text-[13px] text-ink-2' : 'sr-only'}>{running ? 'Checking…' : said}</p>
+      <div className="shrink-0 pl-4 sm:pl-12 pr-4 text-[13px] text-ink-2">
+        {/* Where the section scrolls by itself, it scrolls to the result; elsewhere that can be off the screen */}
+        <p role="status" className={`m-0 pb-2.5 empty:pb-0 ${beside && !folded ? '[@media(min-height:500px)]:sr-only' : ''}`}>{running ? 'Checking…' : said}</p>
+      </div>
       {!folded && (
         <div ref={body} className={`relative pl-4 sm:pl-12 pr-4 pb-4 flex flex-col gap-3 ${beside ? 'min-h-0 overflow-y-auto short:overflow-visible' : ''}`}>
           <Brief text={spec.brief} />
@@ -204,8 +209,22 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
             {guide && <Link href={`/learn#${guide.id}`}>Guide: {guide.title}</Link>}
             <Link href="/practice">All challenges</Link>
           </p>
+          <div className="flex flex-col">
+            {edited && !running && <p className="m-0 mb-1.5 text-[12.5px] text-ink-2">You have changed the program since this check.</p>}
+            <ol aria-label="Tests" className="m-0 p-0 list-none border-y border-rule">
+              {spec.test.map((t, at) => <Test key={t.name} entry={entry} at={at} result={results[at]} open={isOpen(at)} toggle={() => toggle(at)} />)}
+            </ol>
+          </div>
+          {hints > 0 && (
+            <ol aria-label="Hints" className={`m-0 pl-5 list-decimal flex flex-col gap-1 ${PROSE}`}>
+              {allHints.slice(0, hints).map((hint, i) => <li key={hint} tabIndex={-1} ref={(el) => { if (el && asked.current === i) { asked.current = null; el.focus(); } }}><Marked text={hint} /></li>)}
+            </ol>
+          )}
+          {(run === null ? hints > 0 : failed >= 0) && hints < allHints.length && (
+            <button data-hint onClick={() => { asked.current = hints; showHint(); }} className={`${BUTTON} self-start`}>{hints ? `Next hint (${hints + 1} of ${allHints.length})` : 'Show a hint'}</button>
+          )}
           {solved && (
-            <div data-solved className="flex flex-col gap-1 border-t border-rule pt-3">
+            <div data-solved className="flex flex-col gap-1">
               <p className={`m-0 ${PROSE}`}><Marked text={spec.teaches} /></p>
               {next && (
                 <p className="m-0 text-[13px]">Next: <ChallengeLink name={`${next.spec.isa}/${next.spec.id}`}>{next.spec.title}</ChallengeLink></p>
@@ -214,27 +233,13 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
           )}
           {/* What was measured with another version of the tests is not to be compared */}
           {solved && <Solutions entry={entry} own={(solved.version ?? spec.version) < spec.version ? undefined : solved.costs} />}
-          <div className="flex flex-col">
-            {edited && !running && <p className="m-0 mb-1.5 text-[12.5px] text-ink-2">You have changed the program since this check.</p>}
-            <ol aria-label="Tests" className="m-0 p-0 list-none border-y border-rule">
-              {spec.test.map((t, at) => <Test key={t.name} entry={entry} at={at} result={results[at]} open={isOpen(at)} toggle={() => toggle(at)} />)}
-            </ol>
-          </div>
           {run !== null && !edited && results.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <button onClick={() => { const { fileName, source } = useStudio.getState(); downloadProgram(fileName, withResult(source, entry, results)); }} className={BUTTON}>Save result</button>
               <span className="flex-1 min-w-[200px] text-[12.5px] text-ink-2">A file to hand in: your program, and what this check said about it. Anyone can edit it, so it proves nothing by itself.</span>
             </div>
           )}
-          {hints > 0 && (
-            <ol aria-label="Hints" className={`m-0 pl-5 list-decimal flex flex-col gap-1 ${PROSE}`}>
-              {allHints.slice(0, hints).map((hint, i) => <li key={hint} tabIndex={-1} ref={(el) => { if (el && asked.current === i) { asked.current = null; el.focus(); } }}><Marked text={hint} /></li>)}
-            </ol>
-          )}
-          <div className="flex flex-wrap gap-2 empty:hidden">
-            {(run !== null || hints > 0) && hints < allHints.length && <button onClick={() => { asked.current = hints; showHint(); }} className={BUTTON}>{hints ? `Next hint (${hints + 1} of ${allHints.length})` : 'Show a hint'}</button>}
-            {own && <button onClick={() => { head.current?.focus(); startAgain(); }} className={BUTTON}>Start over</button>}
-          </div>
+          {own && <button onClick={() => { head.current?.focus(); startAgain(); }} className={`${BUTTON} self-start`}>Start over</button>}
         </div>
       )}
     </section>
