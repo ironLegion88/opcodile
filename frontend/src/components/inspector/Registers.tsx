@@ -5,6 +5,7 @@ import { fmt, hex, type NumFormat } from '@/lib/format';
 import { useIsa } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import Segmented from '@/components/ui/Segmented';
+import Value from './Value';
 
 const FORMATS: { value: NumFormat; label: string }[] = [{ value: 'hex', label: 'Hex' }, { value: 'dec', label: 'Signed' }, { value: 'udec', label: 'Unsigned' }];
 
@@ -20,12 +21,11 @@ export default function Registers() {
     const isChanged = was !== undefined;
     return (
       <tr key={n + ':' + (isChanged ? changeTick : 0)} className={`border-b border-rule last:border-b-0 ${isChanged ? 'bg-control-tint settle' : ''}`}>
-        <td className="py-1 pl-3 pr-2 mono text-[12px] text-ink-3 w-8 text-right">{n}</td>
-        <td className="py-1 pr-2 mono text-[13px] font-semibold w-14">{names[n]}</td>
-        <td className="py-1 pr-2 text-[12px] text-ink-3 whitespace-nowrap">{roles[n]}</td>
-        <td className={`py-1 pr-3 mono text-[13px] text-right ${v === 0 && !isChanged ? 'text-ink-3' : 'text-ink'} ${isChanged ? 'font-semibold' : ''}`}>
-          {fmt(v, f)}
-          {isChanged && <span className="was block text-[11px] leading-tight">{fmt(was, f)}</span>}
+        <td className="py-1 pl-3 pr-2 mono text-[12px] text-ink-3 w-9 text-right">{n}</td>
+        <td className="py-1 pr-2 mono text-[13px] font-semibold w-14" title={roles[n]}>{names[n]}</td>
+        <td className="hidden @max-[410px]:table-cell @[586px]:table-cell py-1 pr-2 text-[12px] text-ink-3 truncate" title={roles[n]}>{roles[n]}</td>
+        <td className={`py-0 pr-3 w-[102px] mono text-[13px] text-right ${v === 0 && !isChanged ? 'text-ink-3' : 'text-ink'} ${isChanged ? 'font-semibold' : ''}`}>
+          <Value was={isChanged ? fmt(was, f) : undefined}>{fmt(v, f)}</Value>
         </td>
       </tr>
     );
@@ -40,23 +40,22 @@ export default function Registers() {
           </div>
           {extraRegisters(sim).map((r) => (
             <div key={r.name} className={`flex items-baseline gap-2 h-8 leading-[30px] px-2.5 rounded-md border border-rule ${r.changed ? 'bg-control-tint' : ''}`}>
-              <dt className="text-[12px] font-semibold">{r.name}</dt><dd className="mono text-[13px] m-0">{fmt(live ? r.value : 0, f)}</dd>
+              <dt className="text-[12px] font-semibold">{r.name}</dt><dd className={`mono text-[13px] m-0 ${f === 'hex' ? '' : 'min-w-[11ch]'}`}>{fmt(live ? r.value : 0, f)}</dd>
             </div>
           ))}
         </dl>
         <span className="flex-1" />
         <Segmented label="Number format" size="sm" value={f} options={FORMATS} onChange={setF} />
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-4 border-y border-rule">
+      {/* The widths of the columns do not come from the values, which a step changes. Two tables leave no room for the roles at first */}
+      <div className="grid grid-cols-1 @[410px]:grid-cols-2 gap-x-4 border-y border-rule">
         {[numbers.slice(0, half), numbers.slice(half)].map((part, i) => (
-          <table key={i} className={`w-full border-collapse ${i ? 'lg:border-l lg:border-rule' : ''}`}><caption className="sr-only">Registers {part[0]} to {part[part.length - 1]}</caption><tbody>{part.map(row)}</tbody></table>
+          <table key={i} className={`w-full table-fixed border-collapse ${i ? '@[410px]:border-l @[410px]:border-rule' : ''}`}><caption className="sr-only">Registers {part[0]} to {part[part.length - 1]}</caption><tbody>{part.map(row)}</tbody></table>
         ))}
       </div>
-      {changed.size > 0 && (
-        <p className="text-[12.5px] text-ink-3">
-          Changed by the last step: {[...changed.keys()].map((n) => names[n]).join(', ')}. The old value is struck through.
-        </p>
-      )}
+      <p className="text-[12.5px] text-ink-3 min-h-[1lh]">
+        {changed.size > 0 && <>Changed by the last step: {[...changed.keys()].map((n) => names[n]).join(', ')}. The old value is struck through.</>}
+      </p>
     </div>
   );
 }
