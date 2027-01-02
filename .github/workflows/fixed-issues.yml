@@ -2,7 +2,8 @@ name: Fixed issues
 
 # GitHub acts on "Closes #N" only when a pull request reaches the default branch, which here is at the next release.
 # So a merge into develop closes the issues that its pull request names and gives them the label "in next release",
-# and a release takes the label away.
+# and a release takes the label away. It writes no comment: the issue links to the pull request already, and everybody who
+# follows it would get a second message.
 #
 # It runs on the push and not on the pull request: a merged pull request from a fork would get a token that cannot
 # write. The description of a pull request is text from outside, and only the numbers in it reach the shell.
@@ -47,7 +48,7 @@ jobs:
               continue
             fi
             gh issue edit "$issue" --add-label "$LABEL"
-            gh issue close "$issue" --reason completed --comment "Fixed in #$merged. It goes live with the next release."
+            gh issue close "$issue" --reason completed
             echo "#$issue is closed, fixed in #$merged" >> "$GITHUB_STEP_SUMMARY"
           done
 
