@@ -4,7 +4,7 @@
 import type { ChallengeEntry, ChallengeSet } from '../challenge';
 
 export const CHALLENGE_SETS: readonly ChallengeSet[] = [
-  {"id": "practice", "title": "Practice", "challenges": ["add-three", "swap", "larger", "sum-array", "string-length", "one-too-many", "read-and-add", "two-calls", "no-stalls"]},
+  {"id": "practice", "title": "Practice", "challenges": ["add-three", "swap", "larger", "sum-array", "string-length", "one-too-many", "read-and-add", "two-calls", "no-stalls", "by-rows"]},
 ];
 
 export const CHALLENGES: readonly ChallengeEntry[] = [
@@ -185,5 +185,27 @@ export const CHALLENGES: readonly ChallengeEntry[] = [
     timing: {"forwarding": true, "predictor": "not-taken", "branch_stage": "ID", "ex_cycles": {"multiply": 1, "divide": 1}, "l1d": {"size": 4096, "block": 16, "assoc": 2, "replacement": "lru", "miss_penalty": 0, "write_policy": "write-back"}, "l1i": {"size": 4096, "block": 16, "assoc": 2, "replacement": "lru", "miss_penalty": 0}},
     starter: ".text\nsum:\n    move  $v0, $zero\nnext:\n    lw    $t0, 0($a0)\n    addu  $v0, $v0, $t0\n    addiu $a0, $a0, 4\n    addiu $a1, $a1, -1\n    bgtz  $a1, next\n    jr    $ra\n",
     costs: [{"instructions": 202, "cycles": 245, "stalls": 0}, {"instructions": 145, "cycles": 170, "stalls": 1}],
+  },
+  {
+    spec: {
+      "format": 1,
+      "id": "by-rows",
+      "version": 1,
+      "isa": "mips32",
+      "title": "Walk the matrix",
+      "topic": "Memory & cache",
+      "level": "Deeper",
+      "teaches": "A miss brings in the words beside the one that was asked for, so a program that goes through memory in order misses less.",
+      "brief": "`sum(matrix, rows, columns)` adds all words of a matrix. In memory its rows stand one behind the other.\n\nThe result is right, but the routine goes down the columns, and nearly every load misses the cache. Change it so that 8 rows of 16 words take at most 2,400 cycles. The result has to stay right, for other sizes too.\n",
+      "hints": ["Step through a test and look at Memory: which loads miss?", "A miss brings in a block of 16 bytes. Which words of the matrix are in it?", "Take the next word of the same row first. How far away is it, and how far is the one below?"],
+      "routine": "sum",
+      "timing": {"forwarding": true, "l1d": {"size": 256, "block": 16, "assoc": 1, "miss_penalty": 20}},
+      "test": [{"name": "2 rows of 3", "data": {"matrix": [1, 2, 3, 4, 5, 6]}, "args": ["@matrix", 2, 3], "returns": 21}, {"name": "8 rows of 16", "data": {"matrix": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128]}, "args": ["@matrix", 8, 16], "returns": 8256}],
+      "goal": [{"name": "One miss for four words", "test": "8 rows of 16", "cycles": 2400}],
+      "solution": [{"file": "solution.s", "name": "Row by row"}, {"file": "one-loop.s", "name": "One loop", "about": "Rows that stand one behind the other are one long array."}],
+    },
+    timing: {"forwarding": true, "predictor": "not-taken", "branch_stage": "ID", "ex_cycles": {"multiply": 1, "divide": 1}, "l1d": {"size": 256, "block": 16, "assoc": 1, "replacement": "lru", "miss_penalty": 20, "write_policy": "write-back"}, "l1i": {"size": 4096, "block": 16, "assoc": 2, "replacement": "lru", "miss_penalty": 0}},
+    starter: ".text\nsum:\n    move  $v0, $zero\n    sll   $t0, $a2, 2         # the bytes of a row\ncolumn:\n    move  $t1, $a0            # the first word of the column\n    move  $t2, $a1\ndown:\n    lw    $t3, 0($t1)\n    addiu $t2, $t2, -1\n    addu  $t1, $t1, $t0       # the word below\n    addu  $v0, $v0, $t3\n    bgtz  $t2, down\n    addiu $a2, $a2, -1\n    addiu $a0, $a0, 4         # the next column\n    bgtz  $a2, column\n    jr    $ra\n",
+    costs: [{"instructions": 666, "cycles": 1445, "stalls": 8}, {"instructions": 643, "cycles": 1414, "stalls": 0}],
   },
 ];
