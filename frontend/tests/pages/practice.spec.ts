@@ -77,9 +77,9 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await expect(section(page)).toContainText('An array is words at addresses 4 bytes apart');
   await expect(section(page).getByText('Solved', { exact: true })).toBeVisible();
   await expect(solutions.getByRole('listitem')).toHaveText([/^Yours20 instructions$/, /\d+ instructions$/]);
-  await expect(solutions.getByRole('region')).toHaveCount(0);
+  await expect(solutions.locator('pre')).toHaveCount(0);
   await solutions.getByRole('button').click();
-  await expect(solutions.getByRole('region', { name: 'Program: ' })).toContainText('$a0');
+  await expect(solutions.locator('pre')).toContainText('$a0');
 
   await section(page).getByRole('link', { name: 'All challenges' }).click();
   await expect(row).toContainText('Solved, 20 instructions');
@@ -91,6 +91,29 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await expect(page.getByRole('region', { name: 'Challenge: How long is a text' })).toBeVisible();
   await expect(programs(page).locator('option:checked')).toHaveText('string-length.s');
 });
+
+for (const [screen, width, height] of [['a laptop', 1440, 900], ['a phone', 390, 800], ['a low window', 1280, 450]] as const) {
+  test(`the result of a check is in sight on ${screen}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, '/?challenge=sum-array');
+    const says = section(page).getByRole('status'), check = section(page).getByRole('button', { name: 'Check' });
+    await replace(page, RIGHT);
+    await check.click();
+    await expect(says).toHaveText('All 2 tests passed.');
+    if (screen === 'a laptop') await expect(section(page).getByRole('listitem').filter({ hasText: /^Yours/ })).toBeInViewport({ ratio: 1 });
+    await replace(page, WRONG); // it is marked as solved, and now it fails
+    await check.click();
+    await expect(says).toHaveText('1 of 2 tests passed. “an empty array” failed.');
+    // Where the section scrolls by itself, the test and the way to a hint come into view; elsewhere the sentence says it
+    if (screen === 'a laptop') {
+      await expect(section(page).getByText('$s0 is 99, expected 0.')).toBeInViewport({ ratio: 1 });
+      await expect(section(page).getByRole('button', { name: 'Show a hint' })).toBeInViewport({ ratio: 1 });
+    } else {
+      await expect(says).toBeInViewport({ ratio: 1 });
+      expect((await says.boundingBox())!.height).toBeGreaterThan(15);
+    }
+  });
+}
 
 test('a result is saved as a file, which opens with its challenge', async ({ page }) => {
   await open(page, '/?challenge=sum-array');
