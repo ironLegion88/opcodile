@@ -43,6 +43,23 @@ describe('a file that is opened', () => {
     expect(withoutResult(SAVED.replace('# challenge', '# by: me\n# challenge'))).toEqual({ source: `${SOURCE}# by: me\n`, challenge: 'mips32/sum-array' });
   });
 
+  it('keeps a line of the result that somebody has written a note on', () => {
+    const [mark, named, checked] = SAVED.slice(SOURCE.length).trimEnd().split('\n');
+    for (const note of [' (was 31 before I moved the branch)', ', by hand', '.']) {
+      expect(withoutResult(SAVED.replace(checked, checked + note))).toEqual({ source: `${SOURCE}${checked}${note}\n`, challenge: 'mips32/sum-array' });
+      expect(withoutResult(SAVED.replace(named, named + note))).toEqual({ source: `${SOURCE}${named}${note}\n`, challenge: 'mips32/sum-array' });
+    }
+    const own = SAVED.replace(mark, `${mark} (mine)`);
+    expect(withoutResult(own)).toEqual({ source: own, challenge: null });
+  });
+
+  it('gives every program back that the page can save', () => {
+    const results = [result('passed', 1, 1), result('goal-missed', 1234567, 7654321), result('not-built')];
+    for (const entry of [sum, timed]) for (const a of results) for (const b of results) {
+      expect(withoutResult(withResult(SOURCE, entry, [a, b])).source).toBe(SOURCE);
+    }
+  });
+
   it('is known by the last of several results', () => {
     const twice = SAVED + SAVED.replace('sum-array', 'swap');
     expect(withoutResult(twice)).toEqual({ source: SAVED + SOURCE, challenge: 'mips32/swap' });
