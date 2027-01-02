@@ -33,6 +33,16 @@ You need a copy of this repository and Python 3.11 or later, and nothing else. R
 - **A first test that is easy to follow by hand**, because the learner steps through it. The case that people forget comes second, as a `hidden` test.
 - **Messages that help.** Read what `try` says about your wrong programs. If a sentence would not help you, change the test.
 
+## Grade a class
+
+Send a link such as `https://opcodile.ironlegion88.workers.dev/?challenge=sum-array`. Learners solve the challenge, press "Save result" and hand in the file. Put the files in a folder, in folders for each learner if you like, and run
+
+```
+python tools/challenges.py grade FOLDER --csv results.csv
+```
+
+It runs every program again and ignores what a file says about its own result. The table has a line for each file: the challenge, whether it is solved, how many tests pass, what it costs, and the first mistake. It does not show who wrote a program, or with whose help.
+
 ## Send it
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) says how. Challenges are published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), so send only your own.

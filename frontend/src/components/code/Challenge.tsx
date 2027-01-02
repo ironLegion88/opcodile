@@ -6,7 +6,9 @@ import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { challengeOf, isaOf } from '@/isa';
 import type { ChallengeEntry } from '@/isa/challenge';
 import { costText, goalLines, machineText, messageParts, RESULT, testLines, verdict } from '@/lib/challenge';
+import { downloadProgram } from '@/lib/download';
 import type { TestResult } from '@/lib/engine';
+import { withResult } from '@/lib/saved-file';
 import { useStudio } from '@/lib/store';
 import ChallengeLink from './ChallengeLink';
 
@@ -172,6 +174,12 @@ function Section({ name, entry, beside }: { name: string; entry: ChallengeEntry;
               {spec.test.map((t, at) => <Test key={t.name} entry={entry} at={at} result={results[at]} open={isOpen(at)} toggle={() => toggle(at)} />)}
             </ol>
           </div>
+          {run !== null && !edited && results.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button onClick={() => { const { fileName, source } = useStudio.getState(); downloadProgram(fileName, withResult(source, entry, results)); }} className={BUTTON}>Save result</button>
+              <span className="flex-1 min-w-[200px] text-[12.5px] text-ink-2">A file to hand in: your program, and what this check said about it. Anyone can edit it, so it proves nothing by itself.</span>
+            </div>
+          )}
           {hints > 0 && (
             <ol aria-label="Hints" className={`m-0 pl-5 list-decimal flex flex-col gap-1 ${PROSE}`}>
               {allHints.slice(0, hints).map((hint, i) => <li key={hint} tabIndex={-1} ref={(el) => { if (el && asked.current === i) { asked.current = null; el.focus(); } }}><Marked text={hint} /></li>)}

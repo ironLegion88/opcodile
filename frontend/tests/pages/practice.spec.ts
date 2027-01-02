@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, kept, open, programs, replace, test, write } from './test';
 
@@ -83,6 +84,35 @@ test('a challenge is opened from the list, checked, stepped through and solved',
   await section(page).getByRole('link', { name: 'How long is a text' }).click(); // the next one
   await expect(page.getByRole('region', { name: 'Challenge: How long is a text' })).toBeVisible();
   await expect(programs(page).locator('option:checked')).toHaveText('string-length.s');
+});
+
+test('a result is saved as a file, which opens with its challenge', async ({ page }) => {
+  await open(page, '/?challenge=sum-array');
+  const save = section(page).getByRole('button', { name: 'Save result' });
+  await expect(save).toHaveCount(0);
+  await replace(page, WRONG);
+  await section(page).getByRole('button', { name: 'Check' }).click();
+  await expect(section(page).getByRole('status')).toContainText('1 of 2 tests passed.');
+  const [file] = await Promise.all([page.waitForEvent('download'), save.click()]);
+  expect(file.suggestedFilename()).toBe('sum-array.s');
+  const saved = readFileSync(await file.path(), 'utf8');
+  expect(saved).toMatch(/\n# --- Opcodile result 1\n# challenge: mips32\/sum-array, version 1\n# checked: 1 of 2 tests passed; \d+ instructions\n$/);
+  await replace(page, RIGHT);
+  await expect(save).toHaveCount(0); // the results are about another program now
+
+  const choose = async (name: string, content: string) => {
+    await page.getByRole('button', { name: 'Program menu' }).click();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: 'Open a file…' }).click()]);
+    await chooser.setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(content) });
+  };
+  await choose('from-home.s', saved);
+  await expect(programs(page).locator('option:checked')).toHaveText('from-home.s');
+  await expect(section(page)).toContainText('Sum an array');
+  expect((await kept(page))?.source).toBe(WRONG);
+  await expect(programs(page).locator('optgroup[label="Open programs"] option').filter({ hasText: 'sum-array.s' })).toHaveCount(1); // what was there
+  await choose('plain.s', MINE);
+  await expect(programs(page).locator('option:checked')).toHaveText('plain.s');
+  await expect(section(page)).toHaveCount(0);
 });
 
 test('a link opens a challenge beside the learner\'s programs, and says so if there is none', async ({ page }) => {

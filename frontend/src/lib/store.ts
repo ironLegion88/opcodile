@@ -5,6 +5,8 @@ import { isProgramKey, openDocuments, visible, type Doc, type DocId, type Docume
 import { createEngine, EngineError, type EngineStatus, type TestResult } from './engine';
 import { challengeInLink, challengeOf, isaOf } from '@/isa';
 import { STOP_AFTER } from '@/isa/challenge';
+import { measuredTest } from './challenge';
+import { LARGEST_FILE, textIn, withoutResult } from './saved-file';
 import type { AsmProblem, AssembleResult, ConfigPatch, SimConfig, SimState } from './types';
 
 /** The inspector's tabs for what every machine has. The instruction set adds its own: IsaModule.panels. */
@@ -140,6 +142,8 @@ interface Store {
   show: (id: DocId) => void;
   openExample: (id: string) => void;
   newFile: () => void;
+  /** Opens a program from the computer beside the other ones. One that was saved with a result is the draft for its challenge. */
+  openFile: (file: File) => Promise<void>;
   /** Opens the learner's draft for a challenge beside the other programs, or what it starts with. False if there is no such challenge. */
   openChallenge: (id: string) => boolean;
   /** Chooses the test that Run, Step and Reset start from. */
@@ -701,6 +705,19 @@ export const useStudio = create<Store>((set, get) => {
       void bring();
     },
 
+    openFile: async (file) => {
+      const refuse = (why: string) => set({ notice: { kind: 'error', text: `${file.name} ${why}` } });
+      if (file.size > LARGEST_FILE) { refuse('is too large to be a program.'); return; }
+      let text;
+      try { text = textIn(await file.arrayBuffer()); } catch { refuse('could not be read.'); return; }
+      if (text === null) { refuse('is not a text file, so it cannot be a program.'); return; }
+      const { source, challenge } = withoutResult(text), known = challenge !== null && !!challengeOf(challenge);
+      docs.openFile(file.name, source, known ? challenge : null);
+      leaveLink();
+      void bring();
+      if (challenge !== null && !known) set({ notice: { kind: 'info', text: `${file.name} is for the challenge “${challenge}”, which this page does not have.` } });
+    },
+
     openChallenge: (id) => {
       if (docs.openChallenge(id) === null) return false;
       leaveLink();
@@ -737,8 +754,7 @@ export const useStudio = create<Store>((set, get) => {
       } catch (e) { report(e); }
       say(false);
       if (results.length < spec.test.length || results.some((r) => r.status !== 'passed')) return;
-      const measured = Math.max(spec.test.findIndex((t) => t.name === spec.goal?.[0]?.test), 0);
-      const kept = docs.solve(id, { version: spec.version, source, costs: results[measured].costs! }, since);
+      const kept = docs.solve(id, { version: spec.version, source, costs: results[measuredTest(spec)].costs! }, since);
       if (kept === null) return; // all work was deleted meanwhile, perhaps in another browser tab
       set({ solved: docs.solved() });
       if (kept !== 'saved') set({ notice: { kind: 'error', text: `“${spec.title}” is solved, but this browser ${kept === 'full' ? 'has no room left' : 'does not allow this page to store anything'}, so that is forgotten when you close this page.` } });

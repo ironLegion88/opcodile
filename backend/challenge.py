@@ -137,6 +137,8 @@ class Challenge:
         self.goals = self._list("goal", data["goal"]) if "goal" in data else []
         for goal in self.goals:
             self._read_goal(f"goal {goal['name']!r}", goal)
+        # The number of the test whose costs are shown: that of the first goal, or else the first
+        self.measured = [t["name"] for t in self.tests].index(self.goals[0]["test"]) if self.goals else 0
         self.solutions = self._list("solution", data["solution"])
         for solution in self.solutions:
             where = f"solution {solution['name']!r}"
