@@ -58,6 +58,8 @@ It's a web app built for people learning computer architecture on their own. The
 
 <img alt="The Convert view: assembly on the left, machine code with pseudo-instruction markers on the right, and the selected word broken into opcode, rs, rt and immediate fields" src="docs/images/convert.png">
 
+<img alt="A challenge on the Code page: the task is to sum an array, the test with three numbers has passed, the one with an empty array has failed because $s0 is 99 instead of 0, and the program is stepping through that test" src="docs/images/practice.png">
+
 ## What the simulator supports
 
 <details>
@@ -230,7 +232,6 @@ An instruction set is a module, and MIPS32 is the only one so far. [`docs/spec/i
 
 Ideas being explored, roughly in order:
 
-- A public copy, to use without installing anything
 - Map lines of C to the MIPS they compile to
 - More pipeline, hazard and cache policies to compare side by side
 - More challenges, and ways to compare your program with a solution

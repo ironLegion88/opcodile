@@ -176,3 +176,14 @@ jobs:
           name: page-pictures-${{ matrix.id }}
           path: frontend/tests/pages/reference
           if-no-files-found: ignore
+
+      # To renew the pictures of the README, download these into docs/images and commit them
+      - name: Take the pictures of the README
+        if: matrix.id == 1
+        run: npx playwright test --project=pictures
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.id == 1
+        with:
+          name: readme-pictures
+          path: docs/images

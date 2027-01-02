@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-/* A window less than 400 pixels high: a phone on its side, or 400% zoom. The shell takes its narrow form, and its header scrolls away with the page. */
-@custom-variant short (@media (height < 400px));
+/* A window less than 500 pixels high, which the rail of modes does not fit in: a phone on its side, or a page that is zoomed in. The shell takes its narrow form, and its header scrolls away with the page. */
+@custom-variant short (@media (height < 500px));
 
 /* ---------- Faces (self-hosted, variable) ---------- */
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("../fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -181,3 +181,7 @@
 :root .monaco-editor .find-widget > .button.toggle { width: 24px; height: 100%; }
 :root .monaco-editor .find-widget > :is(.find-part, .replace-part) { margin-left: 23px; }
 :root .monaco-editor .find-widget.narrow-find-widget { max-width: 280px !important; } /* room to type beside them */
+
+/* The list of commands (F1) has nothing to wait for, and its progress bar has no name. Monaco leaves a strip of 5 pixels if no command matches. */
+:root .quick-input-widget .monaco-progress-container { display: none; }
+:root .quick-input-list .monaco-list:not(:has(.monaco-list-row))::after { content: "No matching command"; display: block; padding: 1px 11px; }
