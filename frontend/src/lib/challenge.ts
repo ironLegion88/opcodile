@@ -94,7 +94,7 @@ export function machineText({ forwarding, predictor, branch_stage, ex_cycles, l1
   return [
     `forwarding ${forwarding ? 'on' : 'off'}`, `branch predictor ${predictorName(predictor)}`, branch_stage && `branches resolved in ${branch_stage}`,
     ex_cycles && ex_cycles.multiply > 1 && `integer multiply in ${ex_cycles.multiply} cycles`, ex_cycles && ex_cycles.divide > 1 && `integer divide in ${ex_cycles.divide} cycles`,
-    l1d.miss_penalty && `${plural(l1d.miss_penalty, 'cycle')} for each miss in the data cache`, l1i.miss_penalty && `${plural(l1i.miss_penalty, 'cycle')} for each miss in the instruction cache`,
+    l1d.miss_penalty && `${plural(l1d.miss_penalty, 'cycle')} for each miss in the data cache of ${plural(l1d.size, 'byte')}`, l1i.miss_penalty && `${plural(l1i.miss_penalty, 'cycle')} for each miss in the instruction cache of ${plural(l1i.size, 'byte')}`,
   ].filter(Boolean).join(', ');
 }
 
