@@ -5,10 +5,11 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { hex, parseAddress } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
 import { nameOf, regionOf, stackPointers, uncommented } from '@/isa/derive';
-import { engine, lineForAddress, otherRun, useIsa, useStudio } from '@/lib/store';
+import { engine, lineForAddress, otherRun, settingsFrom, useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
 import Page from '@/components/shell/Page';
+import LockedBy from '@/components/ui/LockedBy';
 import { NumberField, SelectField } from '@/components/ui/Fields';
 import OtherRun from '@/components/ui/OtherRun';
 import Segmented from '@/components/ui/Segmented';
@@ -95,7 +96,7 @@ function TextView({ base }: { base: number }) {
 }
 
 function CachePanel() {
-  const sim = useStudio((s) => s.sim);
+  const sim = useStudio((s) => s.sim), locked = useStudio((s) => settingsFrom(s) !== null);
   const [level, setLevel] = useState<'l1d' | 'l1i'>('l1d');
   const cache: CacheState | undefined = sim?.cache?.[level];
   const cfg = sim?.config;
@@ -115,14 +116,15 @@ function CachePanel() {
         <Segmented label="Cache" size="sm" value={level} options={[{ value: 'l1d', label: 'L1 data' }, { value: 'l1i', label: 'L1 instruction' }]} onChange={setLevel} />
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <LockedBy />
+      <fieldset disabled={locked} className="m-0 p-0 border-0 min-w-0 grid grid-cols-2 gap-2 disabled:opacity-60">
         <SelectField label="Size" value={conf.size} options={SIZES} onChange={(size) => void update({ size })} />
         <SelectField label="Block" value={conf.block} options={BLOCKS} onChange={(block) => void update({ block })} />
         <SelectField label="Ways" value={conf.assoc} options={WAYS} onChange={(assoc) => void update({ assoc })} />
         {conf.replacement && <SelectField label="Replacement" value={conf.replacement} options={REPLACEMENTS} onChange={(r) => void update({ replacement: r })} />}
         {level === 'l1d' && <SelectField label="Write policy" value={cfg.l1d.write_policy} options={WRITE_POLICIES} onChange={(p) => void update({ write_policy: p })} />}
         {conf.miss_penalty !== undefined && <NumberField key={level} label="Miss penalty, in cycles" value={conf.miss_penalty} min={0} max={1000} onChange={(n) => update({ miss_penalty: n })} />}
-      </div>
+      </fieldset>
 
       {sim.counted_with && !sameCache(sim.counted_with, cfg, level) && (
         <p className="m-0 text-[13px] text-ink-2"><span className="font-semibold">Counted with the settings before:</span> {shown.size / 1024} KiB in blocks of {shown.block} B, {shown.assoc === 1 ? 'direct-mapped' : `${shown.assoc}-way, ${REPLACEMENT[replacement].label}`}{'write_policy' in shown && `, ${shown.write_policy}`}{shown.miss_penalty !== undefined && `, miss penalty ${shown.miss_penalty}`}. The new ones apply from the next load or reset.</p>
