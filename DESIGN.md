@@ -361,7 +361,7 @@ Learn filters its examples by topic with a row of toggle buttons that wraps: 32p
 - **Phone:** the rail becomes a bottom tab bar on plate, same active treatment.
 
 ### Lists of Programs to Open
-Learn's examples and the challenges of Practice are one kind of list: numbered in the source, between two 2px ink rules, a 1px rule under each entry. An entry has its title (sans 700, 18px), a line of metadata in ink-3, a sentence in the serif where there is one, and on the right the primary button that opens it, which goes below on a phone. How far the learner is with a challenge stands in words under that button: "Solved, 17 instructions" with an ink tick, "Started", or nothing. Learn links to Practice from a line between two 1px rules, above its examples.
+Learn's examples and the challenges of Practice are one kind of list: numbered in the source, between two 2px ink rules, a 1px rule under each entry. An entry has its title (sans 700, 18px), a line of metadata in ink-3, a sentence in the serif where there is one, and on the right the primary button that opens it. On a phone, Learn's wide "Open in Code" goes below, while Practice's short "Open" stays beside the title. How far the learner is with a challenge stands in words under that button, or under the metadata on a phone: "Solved, 17 instructions" with an ink tick, "Started", or nothing. Learn links to Practice from a line between two 1px rules, above its examples.
 
 ### Challenge Section
 The task of the program in the editor, as a labelled region on paper, closed by a 1px rule.
