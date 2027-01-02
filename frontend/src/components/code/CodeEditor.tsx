@@ -56,15 +56,25 @@ function defineThemes(monaco: Monaco) {
         'editor.lineHighlightBackground': '#00000000',
         'editor.lineHighlightBorder': cssVar('--rule'),
         'editorCursor.foreground': cssVar('--control'),
-        'editor.selectionBackground': cssVar('--control') + '33',
-        'editor.inactiveSelectionBackground': cssVar('--control') + '1f',
+        // Not darker: a comment on it has just enough contrast
+        'editor.selectionBackground': cssVar('--control') + '1f',
+        'editor.inactiveSelectionBackground': cssVar('--control') + '14',
+        // The other places of the word at the cursor, or of the selected text: outlined, because a ground would make them fainter
+        ...Object.fromEntries(['selectionHighlight', 'wordHighlight', 'wordHighlightStrong', 'wordHighlightText'].flatMap((mark) =>
+          [[`editor.${mark}Background`, '#00000000'], [`editor.${mark}Border`, cssVar('--edge')]])),
         // A match in the text: the other colours are too faint on it
         'editor.findMatchForeground': cssVar('--ink'),
         'editor.findMatchHighlightForeground': cssVar('--ink'),
         'editorGutter.background': cssVar('--sheet'),
         'editorIndentGuide.background1': cssVar('--rule'),
         'editorWidget.background': cssVar('--paper'),
+        'editorWidget.foreground': cssVar('--ink'),
         'editorWidget.border': cssVar('--rule-2'),
+        // The text boxes to find and replace, and of the list of commands
+        'input.background': cssVar('--sheet'),
+        'input.foreground': cssVar('--ink'),
+        'input.border': cssVar('--edge'),
+        'input.placeholderForeground': cssVar('--ink-3'),
         'editorHoverWidget.background': cssVar('--paper'),
         'editorHoverWidget.border': cssVar('--rule-2'),
         'editorError.foreground': cssVar('--correction'),
