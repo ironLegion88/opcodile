@@ -9,7 +9,8 @@ import { withLf } from './format';
 
 const MARK = /^\s*(\S+)\s+--- Opcodile result \d+\s*$/;
 const FOR = /^challenge: *([a-z0-9]+\/[a-z0-9]+(?:-[a-z0-9]+)*), *version \d+/;
-const CHECKED = /^checked: *\d+ of \d+ tests? passed/;
+/** The lines as the page writes them, with nothing behind them. */
+const WRITTEN = [new RegExp(`${FOR.source}$`), /^checked: *\d+ of \d+ tests? passed(; [\d,]+ (instructions?|cycles?))?$/];
 
 /** In bytes. No program that somebody wrote is that long. */
 export const LARGEST_FILE = 1_000_000;
@@ -29,17 +30,17 @@ export function withResult(source: string, { spec, timing }: ChallengeEntry, res
 
 /**
  * The program in a file without the lines that the page wrote behind it, and the name of its challenge. Every other line
- * stays, also a comment between them: somebody has written it. So do all of them if this page does not have the challenge.
+ * stays, also a comment between them or a note on one of them: somebody has written it. So do all of them if this page does
+ * not have the challenge.
  */
 export function withoutResult(text: string): { source: string; challenge: string | null } {
   const source = withLf(text), lines = source.split('\n'), mark = lines.findLastIndex((l) => MARK.test(l));
   if (mark < 0) return { source, challenge: null };
   const sign = MARK.exec(lines[mark])![1], others = lines.findIndex((l, i) => i > mark && !l.trimStart().startsWith(sign));
   const said = lines.slice(mark + 1, others < 0 ? undefined : others).map((l) => l.trimStart().slice(sign.length).trim());
-  const first = (what: RegExp) => { const at = said.findIndex((l) => what.test(l)); return at < 0 ? null : mark + 1 + at; };
-  const named = first(FOR), challenge = named === null ? null : FOR.exec(said[named - mark - 1])![1];
+  const challenge = said.map((l) => FOR.exec(l)?.[1]).find(Boolean) ?? null;
   if (challenge === null || !challengeOf(challenge)) return { source, challenge };
-  const ours = [mark, named, first(CHECKED)];
+  const ours = [mark, ...WRITTEN.map((what) => said.findIndex((l) => what.test(l))).filter((at) => at >= 0).map((at) => mark + 1 + at)];
   return { source: lines.filter((_, i) => !ours.includes(i)).join('\n'), challenge };
 }
 
