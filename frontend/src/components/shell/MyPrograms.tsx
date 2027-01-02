@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { Download, Pencil, Trash2 } from 'lucide-react';
 import { downloadProgram } from '@/lib/download';
 import { when } from '@/lib/format';
-import { sourceOf, useStudio, type Listed } from '@/lib/store';
+import { deletedText, sourceOf, useStudio, type Listed } from '@/lib/store';
 
 export const DIALOG = 'm-auto w-[calc(100vw-32px)] p-5 rounded-lg border border-edge bg-paper text-ink backdrop:bg-ink/40';
 export const DIALOG_BUTTON = 'h-9 px-3 rounded-lg border border-edge bg-sheet text-[13px] hover:border-ink-3';
@@ -128,7 +128,7 @@ function Rows({ order, onRename, close }: { order: string[]; onRename: RenameHan
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
         <div role="status" className="flex-1 min-w-0 text-[13.5px] [overflow-wrap:anywhere]">
           {news && <p className="m-0">{news}</p>}
-          {deleted && <p className="m-0">{deleted.doc.name} was deleted.</p>}
+          {deleted && <p className="m-0">{deletedText(deleted)}</p>}
         </div>
         {deleted && <button onClick={undo} className={DIALOG_BUTTON}>Undo</button>}
         <button ref={end} onClick={close} className={DIALOG_BUTTON}>Close</button>

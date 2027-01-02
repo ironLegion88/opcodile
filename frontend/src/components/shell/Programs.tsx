@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Ellipsis, FilePlus, X } from 'lucide-react';
 import { downloadProgram } from '@/lib/download';
-import { useIsa, useStudio } from '@/lib/store';
+import { deletedText, useIsa, useStudio } from '@/lib/store';
 import { DIALOG, DIALOG_BUTTON, MyPrograms, RenameDialog, type ListHandle, type RenameHandle } from './MyPrograms';
 import { focusContent, Notice, NOTICE_BUTTON } from './Notice';
 
@@ -110,15 +110,15 @@ function ProgramMenu() {
           <Item leave={leave} text={`Delete ${fileName}`} act={() => remove()} off={!own} />
           <div role="separator" className="my-1 border-t border-rule" />
           <Item leave={leave} text="My programs…" act={() => list.current!.open()} />
-          <Item leave={leave} text="Delete my work from this browser…" act={() => dialog.current?.showModal()} />
+          <Item leave={leave} text="Delete programs and reset challenges…" act={() => dialog.current?.showModal()} />
         </div>
       )}
       <dialog ref={dialog} aria-labelledby="delete-all-h" className={`${DIALOG} max-w-[440px]`}>
-        <h2 id="delete-all-h" className="m-0 text-[17px] font-bold">Delete your work from this browser?</h2>
-        <p className="mt-2 mb-4 text-[14px] text-ink-2">All programs that you have written or changed here are deleted, with their earlier versions, and other tabs of this browser lose them too. Nobody can bring them back. The examples and your settings stay.</p>
+        <h2 id="delete-all-h" className="m-0 text-[17px] font-bold">Delete all programs and reset all challenges?</h2>
+        <p className="mt-2 mb-4 text-[14px] text-ink-2">All programs that you have written or changed here are deleted, with their earlier versions, and every challenge counts as not solved again. This holds for the whole browser, also for its other tabs, and nobody can bring it back. The examples and your settings stay.</p>
         <form method="dialog" className="flex flex-wrap justify-end gap-2">
-          <button autoFocus className={DIALOG_BUTTON}>Keep my work</button>
-          <button onClick={() => void useStudio.getState().removeAll()} className="h-9 px-3 rounded-lg border border-correction bg-sheet text-[13px] font-semibold text-correction hover:bg-correction-tint">Delete everything</button>
+          <button autoFocus className={DIALOG_BUTTON}>Keep everything</button>
+          <button onClick={() => void useStudio.getState().removeAll()} className="h-9 px-3 rounded-lg border border-correction bg-sheet text-[13px] font-semibold text-correction hover:bg-correction-tint">Delete and reset</button>
         </form>
       </dialog>
       <MyPrograms ref={list} onRename={(program) => rename.current!.ask(program)} />
@@ -141,7 +141,7 @@ export function ProgramNotices() {
         </Notice>
       )}
       {deleted && (
-        <Notice kind="info" text={`${deleted.doc.name} was deleted.`}>
+        <Notice kind="info" text={deletedText(deleted)}>
           <button onClick={() => { focusContent(); useStudio.getState().undoDelete(); }} className={NOTICE_BUTTON}>Undo</button>
           <button onClick={() => { focusContent(); useStudio.getState().forgetDeleted(); }} aria-label="Dismiss" className="mt-0.5 text-ink-3 hover:text-ink"><X size={16} /></button>
         </Notice>
