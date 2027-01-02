@@ -970,7 +970,7 @@ export const useStudio = create<Store>((set, get) => {
     openLink: async (p) => {
       const id = p.get('example')!, opened = docs.openAlone(id, get().isa), assembled = bring();
       if (!opened) {
-        leaveLink();
+        setTimeout(leaveLink); // at the start the router has not taken over the history yet, and Back could not return to this entry
         sayUnknown('example', id);
         return;
       }

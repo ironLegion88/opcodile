@@ -1457,6 +1457,7 @@ describe('links', () => {
       notice: { kind: 'info', text: 'There is no example called “no-such-example”. All examples are on Learn.', link: { href: '/learn#examples', text: 'See the examples' } },
     });
     expect(engine.load).not.toHaveBeenCalled();
+    await new Promise((done) => setTimeout(done));
     expect(location.search).toBe('?theme=dark'); // a reload does not say it again
     await goBack('?example=no-such-example');
     expect(location.search).toBe('');
