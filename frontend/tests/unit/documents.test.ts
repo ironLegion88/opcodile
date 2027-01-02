@@ -779,6 +779,42 @@ describe('a challenge', () => {
   });
 });
 
+describe('a program from a file', () => {
+  it('opens beside the others, and once only', () => {
+    const { docs } = tab(), id = docs.openFile('mine.s', 'text', null);
+    expect(docs.get(id)).toMatchObject({ name: 'mine.s', source: 'text', origin: { kind: 'file' } });
+    docs.close(id);
+    expect(docs.openFile('mine.s', 'text', null)).toBe(id);
+    expect(docs.layout.left.front).toBe(id);
+    const other = docs.openFile('mine.s', 'another text', null);
+    expect(docs.get(other)!.name).toBe('mine-2.s');
+    expect(docs.get(id)!.source).toBe('text');
+  });
+
+  it('is the draft for its challenge, also where that is open as it starts', () => {
+    for (const open of [false, true]) {
+      local = new FakeStorage();
+      const { docs } = tab();
+      if (open) docs.openChallenge(C);
+      expect(docs.openFile('from-home.s', 'my answer', C)).toBe(MINE);
+      expect(docs.get(MINE)).toMatchObject({ name: 'from-home.s', source: 'my answer', isa: TASK.isa, origin: { kind: 'challenge', id: C } });
+      expect(docs.layout.left.tabs.filter((t) => t === MINE)).toHaveLength(1);
+      expect(docs.openChallenge(C)).toBe(MINE);
+    }
+  });
+
+  it('does not take the place of another draft', () => {
+    const { docs } = tab();
+    docs.openChallenge(C);
+    docs.edit(MINE, 'what I have here');
+    const id = docs.openFile(`${TASK.id}.s`, 'what I had at home', C);
+    expect(id).not.toBe(MINE);
+    expect(docs.get(id)).toMatchObject({ name: `${TASK.id}-2.s`, origin: { kind: 'challenge', id: C } });
+    expect(docs.get(MINE)!.source).toBe('what I have here');
+    for (const end of ['', '\n']) expect(docs.openFile('again.s', `what I have here${end}`, C)).toBe(MINE);
+  });
+});
+
 describe('whatever happens in two browser tabs', () => {
   /** Numbers that are the same in each run of the test. */
   const numbers = (seed: number) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };

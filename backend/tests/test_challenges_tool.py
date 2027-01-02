@@ -1,5 +1,8 @@
 """tools/challenges.py: the challenges of the repository are right, and each of its rules finds what breaks it."""
+import csv
+import io
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -121,3 +124,143 @@ def test_try(capsys, tmp_path):
 
 def test_it_writes_where_the_pages_read():
     assert challenges.generated_path("mips32") == Path(challenges.ROOT) / "frontend/src/isa/mips32/challenges.generated.ts"
+
+
+# --- grade -----------------------------------------------------------------------------------------------
+
+SAVED = (Path(__file__).parent / "saved_sum_array.s").read_text(encoding="utf-8")      # as the page writes it, which its own tests check
+WRONG = (challenges.CHALLENGES / "mips32" / "sum-array" / "wrong-empty.s").read_text(encoding="utf-8")
+
+
+def graded(folder, *options):
+    """(exit code, {file: row of the table})"""
+    table = folder / "results.csv"
+    code = challenges.main(["grade", str(folder), "--csv", str(table), *options])
+    with table.open(encoding="utf-8-sig", newline="") as f:
+        return code, {row["file"]: row for row in csv.DictReader(f)}
+
+
+def hand_in(folder, **files):
+    for name, content in files.items():
+        place = folder / name
+        place.mkdir()
+        (place / "sum-array.s").write_bytes(content if isinstance(content, bytes) else content.encode())
+    return folder
+
+
+def test_grade_runs_every_program_again(tmp_path, capsys):
+    lie = WRONG + SAVED[SAVED.index("# ---"):]
+    code, rows = graded(hand_in(tmp_path, ana=SAVED, ben=lie, cem=SAVED.replace("\n", "\r\n")))
+    assert code == 0 and set(rows) == {"ana/sum-array.s", "ben/sum-array.s", "cem/sum-array.s"}
+    for name in ("ana", "cem"):
+        row = rows[f"{name}/sum-array.s"]
+        assert (row["solved"], row["tests passed"], row["tests"], row["message"], row["note"]) == ("yes", "2", "2", "", "")
+        assert row["challenge"] == "mips32/sum-array" and int(row["instructions"]) > 0 and row["cycles"] == ""
+    row = rows["ben/sum-array.s"]
+    assert (row["solved"], row["tests passed"]) == ("no", "1") and row["message"].startswith("an empty array: ")
+    assert "3 programs graded: 2 solved, 1 not. 0 files not graded" in capsys.readouterr().out
+
+
+def test_the_saved_file_says_what_a_check_says():
+    result = challenges.Entry(challenges.CHALLENGES / "mips32" / "sum-array").results(SAVED)
+    assert [r["status"] for r in result] == ["passed", "passed"]
+    assert f"{result[0]['costs']['instructions']} instructions" in SAVED
+
+
+def test_grade_says_which_files_it_cannot_grade(tmp_path):
+    code, rows = graded(hand_in(tmp_path, bare=WRONG, gone=SAVED.replace("sum-array,", "no-such,"), binary=b"\0\1", up=SAVED.replace("sum-array,", "../sum-array,")))
+    assert code == 1 and {row["solved"] for row in rows.values()} == {""}
+    notes = {name.split("/")[0]: row["note"] for name, row in rows.items()}
+    assert "--challenge" in notes["bare"] and "no challenge mips32/no-such" in notes["gone"] and "no plain text" in notes["binary"]
+    assert "--challenge" in notes["up"]
+    (tmp_path / "answer.docx").write_text("x", encoding="utf-8")
+    (tmp_path / ".DS_Store").write_text("x", encoding="utf-8")
+    _, rows = graded(tmp_path, "--challenge", "sum-array")
+    assert "only .s and .asm files" in rows["answer.docx"]["note"] and ".DS_Store" not in rows and "results.csv" not in rows
+    assert rows["bare/sum-array.s"]["solved"] == "no" and rows["gone/sum-array.s"]["solved"] == "yes"
+
+
+def test_grade_with_a_challenge_of_ones_own(tmp_path, folder):
+    (folder / "solution.s").unlink()    # only for the pages
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "a.s").write_text(SOLUTION, encoding="utf-8")
+    (work / "b.ASM").write_text(SAVED, encoding="utf-8")
+    code, rows = graded(work, "--challenge", str(folder / "challenge.toml"))
+    assert code == 0 and rows["a.s"]["solved"] == "yes" and rows["a.s"]["note"] == ""
+    assert rows["b.ASM"]["solved"] == "no" and rows["b.ASM"]["note"] == "saved for mips32/sum-array"
+
+
+def test_grade_goes_on_after_a_program_that_breaks_the_simulator(tmp_path, monkeypatch):
+    def check(self, n, real=challenges.Program.check):
+        if "crash" in self.labels:
+            raise ZeroDivisionError("boom")
+        return real(self, n)
+    monkeypatch.setattr(challenges.Program, "check", check)
+    code, rows = graded(hand_in(tmp_path, a="crash: nop\n" + SAVED, b=SAVED))
+    assert code == 1 and "ZeroDivisionError" in rows["a/sum-array.s"]["note"] and rows["b/sum-array.s"]["solved"] == "yes"
+
+
+def test_grade_stops_as_the_page_does_and_shows_what_cycles_cost(tmp_path):
+    cycles = (challenges.CHALLENGES / "mips32" / "no-stalls" / "solution.s").read_text(encoding="utf-8")
+    block = SAVED[SAVED.index("# ---"):].replace("sum-array, version 1", "no-stalls, version 7")
+    code, rows = graded(hand_in(tmp_path, loop=".text\nx: b x\n" + SAVED[SAVED.index("# ---"):], good=cycles + block))
+    assert code == 0 and rows["loop/sum-array.s"]["tests passed"] == "0" and rows["loop/sum-array.s"]["message"]
+    row = rows["good/sum-array.s"]
+    assert row["solved"] == "yes" and int(row["cycles"]) >= int(row["instructions"]) and "version 7" in row["note"]
+
+
+@pytest.mark.parametrize("source, found", [
+    (SAVED, ("mips32", "sum-array", 1)),
+    (SAVED + "\n", ("mips32", "sum-array", 1)),
+    (SAVED.replace("# challenge", "# by: me\n# challenge"), ("mips32", "sum-array", 1)),    # a line that nobody knows yet
+    (SAVED + SAVED.replace("sum-array, version 1", "swap, version 2"), ("mips32", "swap", 2)),  # the last one counts
+    (SAVED + "addu $t0, $t0, $t0\n# challenge: mips32/swap, version 1\n", ("mips32", "sum-array", 1)),
+    (SAVED.replace("# challenge", "nop\n# challenge"), None),        # no part of the block any more
+    (SAVED.replace("# challenge: ", "# about: "), None),
+    ("# about the Opcodile result 1\n", None),
+])
+def test_what_a_file_was_saved_for(source, found):
+    assert challenges.saved_for(source) == found
+
+
+def test_grade_writes_out_what_a_terminal_would_act_on(tmp_path, capsys):
+    program = ".data\nt: .byte 27\n.ascii \"[1A[2K\"\n.byte 10, 0\n.text\nli $v0, 4\nla $a0, t\nsyscall\n"
+    _, rows = graded(hand_in(tmp_path, ana=program), "--challenge", "read-and-add")
+    shown = capsys.readouterr().out
+    assert "\x1b" not in shown and "\\x1b[1A" in shown and "\\x1b[1A" in rows["ana/sum-array.s"]["message"]
+
+
+def test_grade_goes_on_after_a_name_that_cannot_be_written(tmp_path, monkeypatch):
+    assert challenges.plain("Jos\udce9/a.s") == "Jos\\udce9/a.s"       # as Linux names a file whose name is no UTF-8
+    hand_in(tmp_path, **{"\u0905": SAVED})
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", out)
+    assert graded(tmp_path)[1]["\u0905/sum-array.s"]["solved"] == "yes"
+
+
+def test_an_earlier_table_stays_until_there_is_a_new_one(tmp_path, monkeypatch):
+    hand_in(tmp_path, a=SAVED, b=SAVED)
+    _, before = graded(tmp_path)
+    table = tmp_path / "results.csv"
+    content = table.read_bytes()
+    assert graded(tmp_path)[1] == before and table.read_bytes() == content
+
+    def stop(*_):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(challenges, "grade", stop)
+    with pytest.raises(KeyboardInterrupt):
+        graded(tmp_path)
+    assert table.read_bytes() == content
+
+
+def test_no_cell_is_a_formula(tmp_path):
+    (tmp_path / "=1+1.s").write_text(SAVED, encoding="utf-8")
+    assert "'=1+1.s" in graded(tmp_path)[1]
+
+
+def test_grade_refuses_what_is_no_folder_or_no_challenge(tmp_path, capsys):
+    for args in ([str(tmp_path / "none")], [str(tmp_path), "--challenge", "no-such"], [str(tmp_path), "--challenge", str(tmp_path / "none.toml")]):
+        assert challenges.main(["grade", *args]) == 2
+        assert capsys.readouterr().err
+    assert challenges.main(["grade", str(tmp_path)]) == 1      # nothing there
