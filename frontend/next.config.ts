@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
   trailingSlash: basePath !== "", // else links to Code ask for BASE_PATH.txt, which is outside the site, and reload the page
   output: "export", // plain files in out/, for any static host
   devIndicators: false,
+  // Or "next dev" writes an AGENTS.md into the repository
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   env: {
     // Always set, so that a build contains only the engine it uses
     NEXT_PUBLIC_ENGINE: process.env.NEXT_PUBLIC_ENGINE ?? "browser",
