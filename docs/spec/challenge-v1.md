@@ -92,10 +92,10 @@ Each challenge is in exactly one set.
 | `teaches` | required | the one idea, in one sentence. Learners see it after solving |
 | `brief` | required | the task: paragraphs, lines that begin with `- `, and code in backquotes. Nothing else is markup |
 | `hints` | | a list of texts, from general to specific |
-| `guide` | | the id of a guide on the Learn page |
+| `guide` | | the id of a guide on the Learn page: `calls` (procedure calls and the stack), `stepping`, `console` or `figure` (the datapath figure) |
 | `routine` | | a label. Every test then calls it. Without it, every test runs the program from its start |
 | `stop_after` | | the instructions after which a test is stopped, 20,000 or fewer |
-| `[timing]` | | the machine that cycles are counted on, with the keys of the simulator's configuration. What you leave out has its default |
+| `[timing]` | | the machine that cycles are counted on: see [The machine](#the-machine) |
 | `[[test]]` | required | one or more, the simplest first |
 | `[[goal]]` | | limits on what a test may cost |
 | `[[solution]]` | required | one or more: `file`, `name`, and optionally `about`, a text, and `show = "never"` if the page may show what it costs but not its text. Learners see them after solving, with what each costs in the test of the first goal, or else in the first test |
@@ -103,6 +103,35 @@ Each challenge is in exactly one set.
 A key that is not on this page is an error.
 
 **Solved** means that everything the file asks for is met. In version 1 that is every test and every goal.
+
+### The machine
+
+`[timing]` describes the pipeline and the caches, as the settings on the pages do. What you leave out has its default.
+
+| Key | Values | Default |
+|---|---|---|
+| `forwarding` | `true` or `false` | `true` |
+| `predictor` | `"not-taken"`, `"taken"`, `"1bit"` or `"2bit"` | `"not-taken"` |
+| `branch_stage` | the stage that decides branches: `"ID"`, `"EX"` or `"MEM"` | `"ID"` |
+| `ex_cycles` | `multiply` and `divide`: the cycles that integer multiplications and divisions take, 1 to 100 | 1 and 1 |
+| `l1d`, `l1i` | the data cache and the instruction cache, each a table with the keys below | |
+
+| Key of a cache | Values | Default |
+|---|---|---|
+| `size` | bytes, a power of two from 4 to 262,144 | 4096 |
+| `block` | bytes, a power of two from 4 | 16 |
+| `assoc` | the ways, 1 to 256; 1 is a direct-mapped cache | 2 |
+| `replacement` | `"lru"`, `"fifo"` or `"random"` | `"lru"` |
+| `miss_penalty` | the cycles that a miss takes, 0 to 1000 | 0 |
+| `write_policy` | only for `l1d`: `"write-back"` or `"write-through"` | `"write-back"` |
+
+```toml
+[timing]
+branch_stage = "EX"
+l1d = { size = 256, assoc = 1, miss_penalty = 20 }
+```
+
+With a miss penalty of 0, misses are counted and cost nothing.
 
 ## A test
 
