@@ -20,6 +20,7 @@ export default defineConfig<object, Options>({
   use: { baseURL: `http://127.0.0.1:${PORT}`, viewport: { width: 1440, height: 900 }, contextOptions: { reducedMotion: 'reduce' } },
   projects: [
     { name: 'chrome', use: { channel: 'chrome' } },
+    { name: 'pictures', use: { channel: 'chrome' }, testMatch: 'readme-pictures.ts' },
     // Without the references: the pictures are of Chrome's drawing, and each browser breaks the text of a page into other lines
     { name: 'firefox', use: { browserName: 'firefox' }, testIgnore: REFERENCES },
     // The engine of Safari. It says that it runs on a Mac, where the editor has other shortcuts than the tests press
