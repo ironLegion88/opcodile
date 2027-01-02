@@ -23,9 +23,12 @@ const MODES = [
 
 /** Whether a page belongs to an item of the navigation: as the page itself, or, as Practice does to Learn, as a part of it. */
 function markOf(href: string, path: string): 'page' | 'true' | undefined {
-  if (href === '/' ? path === '/' : path.startsWith(href)) return 'page';
-  return href === '/learn' && path.startsWith('/practice') ? 'true' : undefined;
+  if (path === href) return 'page';
+  return href === '/learn' && path === '/practice' ? 'true' : undefined;
 }
+
+/** The pages with the run controls. An unknown address is none of them. */
+const hasTransport = (path: string) => path !== '/learn' && MODES.some((m) => m.href === path);
 
 export function AluMark({ size = 28, className = '' }: { size?: number; className?: string }) {
   return (
@@ -118,7 +121,7 @@ function Transport({ compact = false }: { compact?: boolean }) {
 }
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const path = usePathname();
+  const path = usePathname().replace(/(.)\/$/, '$1'); // a site below BASE_PATH has a slash at the end
   const started = useRef(false);
   const notice = useStudio((s) => s.notice);
   const engineStatus = useStudio((s) => s.engineStatus);
@@ -144,7 +147,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const tone = { quiet: 'text-ink-2', live: 'text-control', now: 'text-ink', error: 'text-correction' }[status.tone];
-  const showTransport = !path.startsWith('/learn') && !path.startsWith('/practice');
+  const showTransport = hasTransport(path);
 
   return (
     <div className="h-dvh grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] md:not-short:grid-cols-[76px_minmax(0,1fr)] md:not-short:grid-rows-[auto_minmax(0,1fr)] short:grid-rows-[minmax(0,1fr)_auto]">
