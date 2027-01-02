@@ -133,7 +133,8 @@ def test_try(capsys, tmp_path):
     program.write_text("li $s0, 4", encoding="utf-8")
     assert challenges.main(["try", "sum-array", str(program)]) == 1
     assert capsys.readouterr().out == ("passed  three numbers\n        1 instruction\n" + "".join(
-        f"FAILED  {name}: `$s0` is 4, expected {expected}.\n        1 instruction\n" for name, expected in (("five numbers", 49), ("an empty array", 0))))
+        f"FAILED  {name}: `$s0` is 4, expected {expected}. The test puts values in `$a0` and `$a1` before the program starts, and the program "
+        "reads none of them.\n        1 instruction\n" for name, expected in (("five numbers", 49), ("an empty array", 0))))
     program.write_bytes(b"\xef\xbb\xbf.text\nli $s0, 4")      # with a mark, as from Notepad
     assert challenges.main(["try", "sum-array", str(program)]) == 1 and "passed  three numbers" in capsys.readouterr().out
     program.write_bytes(b"# caf\xe9\n.text\nli $s0, 4")        # not UTF-8

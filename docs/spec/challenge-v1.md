@@ -177,6 +177,17 @@ Every test needs at least one key of the second table.
 8. **A test ends** after `stop_after` instructions, or when it has printed more than 100,000 characters.
 9. **Random numbers and the time are the same each time.** Random numbers start from the seed 0. The clock says 0 at the first look, and one millisecond more at each later one.
 
+### What a failed test says
+
+What is wrong, where it is known on which line, and what was expected. Learners who are used to whole programs type the values of the first test into their own, because they do not know that a test puts them there before the program starts. So if a result is wrong, the check also says
+
+- that the program replaces a value that the test put in a register before anything has read it, and works with its own, and on which line. It says this too if the program uses memory beside a block;
+- that the program reads none of the registers that the test set;
+- that it reads fewer lines than the test types;
+- that it prints a register that nobody set, if the output is wrong. An exception says so as well if the instruction uses such a register.
+
+None of this helps if every test passes: a program with the values of the first test typed in fails only where another test has other values and another result.
+
 ## A goal
 
 `try` says what your solution costs; leave some room above that, for programs that solve the task in another way. A goal has a `name`, the name of a `test`, and one or more of `instructions`, `cycles` and `stalls`, each the most that the test may take. `cycles` and `stalls` need `[timing]`.

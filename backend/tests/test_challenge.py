@@ -162,7 +162,8 @@ def test_wrong_values():
     assert (result["expected"], result["actual"], result["line"], result["status"]) == ("4", "-4", 1, "failed")
     assert call("f: li $v0, 5\njr $ra", returns=0xffffffff)[1] == "`$v0` is 5, expected 4294967295."
     assert call("f: addiu $v0, $a0, 4\njr $ra", data={"x": [1, 2]}, args=["@x"], returns="@x")[1] == "`$v0` is @x+4, expected @x."
-    assert call("f: li $v0, 4\njr $ra", data={"x": [1, 2]}, args=["@x"], returns="@x+4")[1] == "`$v0` is 0x00000004, expected @x+4."
+    assert call("f: li $v0, 4\njr $ra", data={"x": [1, 2]}, args=["@x"], returns="@x+4")[1] == "`$v0` is 0x00000004, expected @x+4." + (
+        " The test puts a value in `$a0` before it calls `f`, and the program never reads it.")
 
 
 def test_numbers_are_compared_as_32_bits():
@@ -292,12 +293,117 @@ def test_output_that_differs():
 
     assert printed("a \nb\n\n", "a\nb")[0] == printed("a\nb", "a\nb  \n")[0] == "passed"
     assert printed("a\nc", "a\nb") == ("failed", 'Line 2 of the output is "c", expected "b".')
-    assert printed("a", "a\nb") == ("failed", 'The output ends before line 2, which should be "b".')
+    assert printed("a", "a\nb") == ("failed", 'Line 2 of the output is missing: it should be "b".')
     assert printed("a\nb", "a") == ("failed", 'The output has a line too many: "b".')
     assert printed("", "a") == ("failed", "It printed nothing.")
     endless = ".data\nx: .asciiz \"" + "x" * 60 + "\"\n.text\na: la $a0, x\nli $v0, 4\nsyscall\nb a"
     status, message, line = said(task({"output": "a"}), endless)
     assert status == "failed" and message == "It has printed more than 100,000 characters, the last ones on line 6." and line == 6
+
+
+# --- What a program did not do with the values of a test -------------------------------------------------
+
+ADD = task({"registers": {"$t0": 5, "$t1": 7, "$t2": 30}, "registers_after": {"$t3": 42}},
+           {"registers": {"$t0": 100, "$t1": -250, "$t2": 1}, "registers_after": {"$t3": -149}})
+PUTS = "The test puts values in `$t0`, `$t1` and `$t2` before the program starts"
+ADD_ALL = "addu $t3, $t0, $t1\naddu $t3, $t3, $t2"
+
+
+def test_a_value_that_the_program_replaces():
+    """Who is used to whole programs types the numbers of the first test in."""
+    typed = "li $t0, 5\nli $t1, 7\nli $t2, 30\n" + ADD_ALL
+    assert said(ADD, typed) == ("passed", None, None)
+    assert said(ADD, typed, 1) == ("failed", f"`$t3` is 42, expected -149. {PUTS}. Lines 1 to 3 replace them, and nothing has read them by then.", 1)
+    one = " The test puts a value in `$t1` before the program starts. Line {} replaces it, and nothing has read it by then."
+    assert said(ADD, "li $t1, 7\n" + ADD_ALL, 1) == ("failed", "`$t3` is 108, expected -149." + one.format(1), 1)
+    assert said(ADD, "move $s0, $t0\nli $t1, 7\naddu $t3, $s0, $t1\naddu $t3, $t3, $t2", 1)[1:] == ("`$t3` is 108, expected -149." + one.format(2), 2)
+    apart = said(ADD, "li $t0, 5\nnop\nli $t1, 7\n" + ADD_ALL, 1)
+    assert apart[1].endswith("in `$t0` and `$t1` before the program starts. Lines 1 and 3 replace them, and nothing has read them by then.")
+    same_line = said(ADD, ".macro both\nli $t0, 5\nli $t1, 7\n.end_macro\nboth\n" + ADD_ALL, 1)
+    assert re.search(r"Lines? [0-9]+( to [0-9]+)? replaces? them, ", same_line[1])
+
+
+def test_a_value_that_was_read_first_is_the_programs_own():
+    assert said(ADD, "addu $t0, $t0, $t1\naddu $t2, $t0, $t2\nmove $t3, $t0", 1) == ("failed", "`$t3` is -150, expected -149.", 3)
+    saved = "sw $t0, 0($sp)\nli $t0, 1\naddu $t3, $t0, $t1"
+    assert said(ADD, saved, 1)[1] == "`$t3` is -249, expected -149."
+
+
+def test_a_replaced_value_is_named_where_it_can_be_the_reason():
+    note = "The test puts a value in `$a1` before the program starts. Line 1 replaces it, and nothing has read it by then."
+    assert said(Challenge(SUM), "li $a1, 3\n" + SUM_LOOP, 1) == ("failed", f"Line 5 reads memory behind the end of `numbers`. {note}", 5)
+    assert said(Challenge(SUM), "li $a1, 3\naddiu $t0, $a1, 1", 1) == ("failed", f"`$s0` was never set, expected 0. {note}", 1)
+    assert said(Challenge(SUM), "li $a1, 3\nx: b x")[1] == "Still running after 20,000 instructions, staying on line 2."
+    assert said(Challenge(SUM), "li $a1, 3\nli $v0, 5\nsyscall")[1] == "Line 3 asks for more input than the test types (0 lines)."
+    assert call("f: li $a0, 1\nli $s0, 1\nli $v0, 3\njr $ra", args=[3], returns=3)[1] == "`$s0` was not given back as it was. Line 2 changed it last."
+
+
+def test_a_register_that_is_used_again_is_not_the_reason():
+    """Where the program needs no value of the test, its register is free, as for what it prints."""
+    source = "blez $a1, empty\nli $s0, 4\nb end\nempty: li $s0, 1\nend: {}\nli $v0, 1\nsyscall"
+    for prints in ("move $a0, $s0", "li $a0, 7\nmove $a0, $s0"):
+        assert said(Challenge(SUM), source.format(prints), 1) == ("failed", "`$s0` is 1, expected 0.", 4)
+    # One that only prints something of its own has not used the value either
+    assert said(Challenge(SUM), "li $a0, 7\nli $s0, 5")[1:] == (
+        "`$s0` is 5, expected 4. The test puts values in `$a0` and `$a1` before the program starts, and the program reads none of them.", 2)
+
+
+def test_a_call_that_replaces_an_argument():
+    lost = "f: move $s7, $ra\njal g\nmove $a0, $a1\njal g\nmove $ra, $s7\njr $ra\ng: move $a1, $a0\nmove $v0, $a1\njr $ra"
+    assert call(lost, args=[3, 4], returns=4) == (
+        "failed", "`$v0` is 3, expected 4. The test puts a value in `$a1` before it calls `f`. Line 7 replaces it, and nothing has read it by then.", 7)
+
+
+def test_values_that_the_program_never_reads():
+    typed = "li $s0, 5\nli $s1, 7\nli $s2, 30\naddu $t3, $s0, $s1\naddu $t3, $t3, $s2"
+    assert said(ADD, typed, 1) == ("failed", f"`$t3` is 42, expected -149. {PUTS}, and the program reads none of them.", 5)
+    text = task({"data": {"text": "ab"}, "registers": {"$a0": "@text"}, "data_after": {"text": "b"}})
+    assert said(text, "li $t0, 1")[1] == ('`text` is "ab", expected "b". The test puts a value in `$a0` before the program starts, and the program never reads it.')
+    # One that reads some has understood it, and one without a result has more to do first
+    assert said(ADD, "addu $t3, $t0, $t1", 1)[1] == "`$t3` is -150, expected -149."
+    assert said(ADD, "li $s0, 5", 1)[1] == "`$t3` was never set, expected -149." and said(text, "nop")[1] == '`text` is "ab", expected "b".'
+    # An address is read also by what stores to it, and by a system call
+    assert said(text, "sb $zero, 0($a0)")[1] == '`text` is "", expected "b".'
+    shout = task({"data": {"text": "ab"}, "registers": {"$a0": "@text"}, "output": "AB"})
+    assert said(shout, "li $v0, 4\nsyscall")[1] == 'Line 1 of the output is "ab", expected "AB".'
+    assert said(shout, ".data\nx: .asciiz \"ab\"\n.text\nli $v0, 4\nla $a0, x\nsyscall") == (
+        "failed", 'Line 1 of the output is "ab", expected "AB". The test puts a value in `$a0` before the program starts, and the program '
+                  "never reads it.", None)
+
+
+def test_lines_that_the_program_never_reads():
+    add = task({"input": ["5", "7"], "output": "12"}, {"input": ["-20", "3"], "output": "-17"})
+    typed = "li $a0, 12\nli $v0, 1\nsyscall"
+    assert said(add, typed) == ("passed", None, None)
+    assert said(add, typed, 1) == ("failed", 'Line 1 of the output is "12", expected "-17". The test types 2 lines, and the program reads none of them.', None)
+    once = "li $v0, 5\nsyscall\naddu $a0, $v0, $v0\nli $v0, 1\nsyscall"
+    assert said(add, once)[1] == 'Line 1 of the output is "10", expected "12". The test types 2 lines, and the program reads 1 of them.'
+    one = task({"input": ["5"], "output": "6"})
+    assert said(one, typed)[1] == 'Line 1 of the output is "12", expected "6". The test types a line, and the program does not read it.'
+    assert said(one, "") == ("failed", "It printed nothing.", None)
+
+
+def test_a_printed_register_that_was_never_set():
+    challenge = task({"output": "12"})
+    said_of = lambda source: said(challenge, source + "\nli $v0, 1\nsyscall")
+    assert said_of("li $t0, 12") == ("failed", 'Line 1 of the output is "-1160772604", expected "12". Line 3 prints `$a0`, which was never set.', 3)
+    assert said_of("addiu $a0, $t0, 12")[1].endswith(" Line 3 prints `$a0`, which was worked out with a register that was never set.")
+    assert said_of("li $a0, 13") == ("failed", 'Line 1 of the output is "13", expected "12".', None)
+    # So that an exception names the reason, and not only the number that is in such a register
+    for source in ("syscall", "lw $v0, 4($t0)\nsyscall"):
+        status, message, line = said(challenge, source)
+        assert (status, line) == ("failed", 1) and message.endswith(f". It uses `{'$t0' if 'lw' in source else '$v0'}`, which was never set.")
+    assert said(challenge, "addiu $t1, $t0, 4\nsw $zero, 0($t1)")[1].endswith(". It uses `$t1`, which was worked out with a register that was never set.")
+    assert "never set" not in said(challenge, "li $v0, 99\nsyscall")[1]
+    # What a store stores is not the reason, and a number that only looks like one in such a register is the program's own
+    assert said(challenge, "sw $t9, 2($sp)")[1].endswith("0x7fffeffe.")
+    assert said(challenge, "li $a0, 0xbad00001\nli $v0, 1\nsyscall") == ("failed", 'Line 1 of the output is "-1160773631", expected "12".', None)
+    own = task({"registers_after": {"$s0": 1}})
+    assert said(own, "li $s0, 0xbad00001")[1] == "`$s0` is 0xbad00001, expected 1."
+    # Where a register is wrong, the line that worked it out says more than the one that prints it
+    assert said(own, "addiu $s0, $s0, 1\nmove $a0, $s0\nli $v0, 1\nsyscall")[2] == 1
+    # A text at an address that somebody set is no such number, whatever is in it
+    assert said(challenge, ".data\nx: .word 0x6162\n.text\nla $a0, x\nli $v0, 4\nsyscall")[1] == 'Line 1 of the output is "ba", expected "12".'
 
 
 def test_programs_that_cannot_run():
