@@ -1,12 +1,14 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import AppShell from '@/components/shell/AppShell';
+import { SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
-  // Previews of links need the picture's whole address. SITE_URL is for a copy of the site somewhere else
-  metadataBase: new URL(process.env.SITE_URL ?? 'https://opcodile.ironlegion88.workers.dev'),
+  metadataBase: new URL(SITE), // previews of links need the picture's whole address
   title: { default: 'Opcodile, a MIPS32 simulator', template: '%s · Opcodile' },
-  description: 'Write, run and look inside MIPS32 programs: the datapath, pipeline, memory and caches, step by step.',
+  description: 'Write, assemble and run MIPS32 programs in the browser, and look inside: registers, datapath, pipeline, memory and caches, step by step.',
+  // Each page is the original of all addresses that lead to it, such as those with an example or a challenge
+  alternates: { canonical: './' },
   // The title and the description are those above or of the page; the picture is opengraph-image.png
   openGraph: { type: 'website', siteName: 'Opcodile' },
   twitter: { card: 'summary_large_image' },

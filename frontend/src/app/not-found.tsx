@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Page from '@/components/shell/Page';
 
-export const metadata: Metadata = { title: 'Page not found' };
+export const metadata: Metadata = { title: 'Page not found', alternates: {} };
 
 const BUTTON = 'h-10 px-4 inline-flex items-center rounded-lg border border-edge bg-sheet text-ink no-underline text-[13.5px] font-semibold hover:border-ink-3 hover:bg-paper';
 
