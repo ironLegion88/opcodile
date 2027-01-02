@@ -94,7 +94,8 @@ function Transport({ compact = false }: { compact?: boolean }) {
         <StepBack size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Back</span>}
       </Control>
       <Control
-        className="h-9 px-2.5 sm:px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13.5px] hover:bg-plate-2 aria-disabled:opacity-50 transition-colors"
+        // As wide for "Pause" as for "Continue", and with more room also for "Run again"
+        className="h-9 min-w-[102px] sm:min-w-[122px] px-2.5 sm:px-4 inline-flex items-center justify-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13.5px] hover:bg-plate-2 aria-disabled:opacity-50 transition-colors"
         onClick={() => void (running ? pause() : run())}
         off={busy && !running}
         title={`${primary} (F5)`}
@@ -177,21 +178,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Two rows of the grid; in a short window one area that scrolls, so that the header makes room for the content */}
       <div className="contents short:block short:relative short:overflow-y-auto">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 md:px-5 py-2.5 border-b border-rule bg-paper min-w-0">
+        {/* The widths do not depend on the status line, which changes at each step: the run controls stay where they are */}
+        <header className="flex flex-wrap lg:flex-nowrap items-center gap-x-4 gap-y-2 px-4 md:px-5 py-2.5 border-b border-rule bg-paper min-w-0">
           <div className="flex items-center gap-3 min-w-0">
             <Link href="/" className="md:not-short:hidden text-control" aria-label="Opcodile home"><AluMark size={24} /></Link>
             <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">Opcodile</span>
             <span className="text-rule-2 hidden sm:inline" aria-hidden="true">/</span>
             <Programs />
           </div>
-          {showTransport && <div className="flex-1 min-w-0 flex justify-center order-3 md:order-none basis-full md:basis-auto"><Transport /></div>}
+          {showTransport && <div className="flex-1 min-w-0 lg:min-w-max flex justify-center order-3 md:order-none basis-full md:basis-auto"><Transport /></div>}
           {!showTransport && <span className="flex-1" />}
-          <p role="status" aria-live="polite" className={`text-[13px] ${tone} flex items-center gap-2 min-w-0 truncate`}>
-            {status.tone === 'live' && <span className="w-2 h-2 rounded-full bg-control motion-safe:animate-pulse" aria-hidden="true" />}
-            {status.tone === 'now' && <span className="w-2 h-2 rounded-full bg-ink" aria-hidden="true" />}
-            {status.text}
-            {/* Hidden from screen readers, which would read out every change */}
-            {status.progress && <span aria-hidden="true">{status.progress}</span>}
+          <p role="status" aria-live="polite" className={`text-[13px] leading-[17px] ${tone} flex items-center gap-2 min-w-0 grow basis-[200px] md:grow-0 md:shrink-0 xl:basis-[232px]`}>
+            {status.tone === 'live' && <span className="shrink-0 w-2 h-2 rounded-full bg-control motion-safe:animate-pulse" aria-hidden="true" />}
+            {status.tone === 'now' && <span className="shrink-0 w-2 h-2 rounded-full bg-ink" aria-hidden="true" />}
+            <span className="min-w-0 line-clamp-2">
+              {status.text}
+              {/* Hidden from screen readers, which would read out every change */}
+              {status.progress && <span aria-hidden="true"> {status.progress}</span>}
+            </span>
           </p>
           <button onClick={() => useStudio.getState().setTheme(theme === 'light' ? 'dark' : 'light')}
             className="md:not-short:hidden h-9 w-9 grid place-items-center rounded-lg text-ink-2" aria-label="Toggle theme">

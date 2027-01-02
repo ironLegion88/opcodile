@@ -47,7 +47,7 @@ export default function Programs() {
         <span className="sr-only">Program</span>
         <select value={doc} onFocus={refresh} onKeyDown={openList}
           onChange={({ target: { value } }) => (examples.some((x) => x.id === value) ? openExample(value) : show(value))}
-          className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-edge bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[min(46vw,300px)]">
+          className="appearance-none min-w-0 h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-edge bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[min(46vw,300px)]">
           <optgroup label="Open programs">{open.map(option)}</optgroup>
           {others.length > 0 && <optgroup label="My programs">{others.map(option)}</optgroup>}
           <optgroup label="Examples">{examples.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}</optgroup>
